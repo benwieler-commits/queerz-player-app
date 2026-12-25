@@ -1,3 +1,4 @@
+import { activeTable } from './table-session.js';
 // ================================
 // QUEERZ! PLAYER COMPANION V2
 // Complete Game Mechanics System
@@ -5,11 +6,11 @@
 
 import {
     saveCharacterToCloud,
-    applyMcState
+    applyMcState, startPlayerTables
 } from './firebase-config.js';
 
 import {
-    broadcastPlayerToMc, broadcastDiceRoll
+    broadcastPlayerToMc, broadcastDiceRoll, resetBroadcast
 } from './firebase-broadcast.js';
 
 // ================================
@@ -693,14 +694,21 @@ function handleMoveSpecificResult(move, total, power) {
     }
 }
 
+// A move dialog belongs to the sheet and table where the roll happened.
+function afterRoll(show) {
+    const table = activeTable;
+    const roll = characterData.lastRoll;
+    setTimeout(() => {
+        if (activeTable === table && roll === characterData.lastRoll) show();
+    }, 500);
+}
+
 // STRIKE A POSE - Juice spending
 function handleStrikeAPoseResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
     // Open Juice spending modal after a brief delay
-    setTimeout(() => {
-        openJuiceSpendingModal();
-    }, 500);
+    afterRoll(() => openJuiceSpendingModal());
 }
 
 // SLAY - Upgrade selection
@@ -708,9 +716,7 @@ function handleSlayResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
     const numUpgrades = isSuccess ? 2 : 1;
-    setTimeout(() => {
-        openSlayUpgradesModal(numUpgrades, power);
-    }, 500);
+    afterRoll(() => openSlayUpgradesModal(numUpgrades, power));
 }
 
 // GET A CLUE - Questions and complications
@@ -721,27 +727,21 @@ function handleGetAClueResult(isSuccess, isPartial, isMiss, power) {
     characterData.clues += cluesGained;
     updateCluesDisplay();
 
-    setTimeout(() => {
-        openGetAClueModal(cluesGained, isPartial);
-    }, 500);
+    afterRoll(() => openGetAClueModal(cluesGained, isPartial));
 }
 
 // TALK IT OUT - Outcomes and complications
 function handleTalkItOutResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    setTimeout(() => {
-        openTalkItOutModal(power, isPartial);
-    }, 500);
+    afterRoll(() => openTalkItOutModal(power, isPartial));
 }
 
 // CARE - Remove statuses/tags
 function handleCareResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    setTimeout(() => {
-        openCareModal(power, isPartial);
-    }, 500);
+    afterRoll(() => openCareModal(power, isPartial));
 }
 
 // RESIST - Simple result display (no modal needed)
@@ -780,8 +780,10 @@ function recordRoll(dice, total, power, result, resultText, burntTag = null) {
     };
     characterData.lastRoll = roll;
     // Firebase supplies the event ID synchronously, before the sheet copy.
+    const table = activeTable;
+    if (!table) return;
     broadcastDiceRoll(roll).then(sent => {
-        if (!sent) showNotification('Roll kept on this sheet. MC delivery could not be confirmed.');
+        if (table === activeTable && !sent) showNotification('Roll kept on this sheet. MC delivery could not be confirmed.');
     });
 }
 
@@ -2251,7 +2253,7 @@ function handleMCTagUpdate(event) {
     updateStoryTagsDisplay();
     updatePowerDisplay();
     if (statusTags?.length) highlightResistMove();
-    saveToCloud();
+    if (!event.detail.reset) saveToCloud();
 }
 
 /**
@@ -2725,9 +2727,9 @@ function readCharacter(source) {
             throw new Error('Invalid ' + field);
         }
     }
-    sheet.currentStatuses = sheet.currentStatuses.map(item =>
+    sheet.currentStatuses = sheet.currentStatuses.filter(item => !item.mcCreated).map(item =>
         typeof item === 'string' ? parseTagFromMC(item) : item);
-    sheet.storyTags = sheet.storyTags.map(item =>
+    sheet.storyTags = sheet.storyTags.filter(item => !item.mcCreated).map(item =>
         typeof item === 'string' ? { name: item, isOngoing: true } : item);
     if ([...sheet.currentStatuses, ...sheet.storyTags].some(tag => typeof tag.name !== 'string')) {
         throw new Error('Invalid status or story tag.');
@@ -2776,6 +2778,7 @@ function openSheet(text) {
         throw error;
     }
     clearTimeout(saveTimeout);
+    if (activeTable && characterData.name.trim()) broadcastToMc();
 }
 
 function setupDeviceSheets() {
@@ -2833,7 +2836,9 @@ function setupFileHandling() {
         const file = e.target.files[0];
         if (file) {
             const reader = new FileReader();
+            const table = activeTable;
             reader.onload = (event) => {
+                if (table !== activeTable) return showNotification('Table changed. Open the sheet again to share it here.');
                 try {
                     openSheet(event.target.result);
                     uploadInput.value = '';
@@ -2949,12 +2954,14 @@ function loadCharacterToUI() {
 let saveTimeout = null;
 function saveToCloud() {
     clearTimeout(saveTimeout);
+    const table = activeTable;
+    const uid = window.currentUserId;
     saveTimeout = setTimeout(() => {
         if (!characterData.name.trim()) return;
-        if (localStorage.getItem('disableCloudSave') === 'false') {
+        if (uid && uid === window.currentUserId && localStorage.getItem('disableCloudSave') === 'false') {
             saveCharacterToCloud(characterData);
         }
-        broadcastToMc();
+        if (table && activeTable === table) broadcastToMc();
     }, 1000);
 }
 
@@ -3481,10 +3488,13 @@ function setupMiscUI() {
     if (sendToMcBtn) {
         sendToMcBtn.addEventListener('click', async () => {
             if (!characterData.name.trim()) return showNotification('Add a character name first.');
+            const table = activeTable;
+            if (!table) return showNotification('Join a table with your MC’s code first.');
             sendToMcBtn.disabled = true;
             sendToMcBtn.textContent = 'Sending…';
             try {
                 const sent = await broadcastToMc();
+                if (table !== activeTable) return;
                 showNotification(sent ? '📤 Character sent to MC!' : 'Could not send. Check your connection and try again.');
             } finally {
                 sendToMcBtn.disabled = false;
@@ -3573,14 +3583,28 @@ document.addEventListener('DOMContentLoaded', () => {
     function changePreference(disabled) {
         localStorage.setItem('disableCloudSave', String(disabled));
         displayPreference(disabled);
-        showNotification(disabled ? 'Cloud save off. MC sharing stays on.' : 'Cloud save on.');
+        showNotification(disabled ? 'Cloud save off. Sharing continues at joined tables.' : 'Cloud save on.');
         if (!disabled) saveToCloud();
     }
     displayPreference(localStorage.getItem('disableCloudSave') !== 'false');
     checkbox.addEventListener('change', () => changePreference(checkbox.checked));
     button.addEventListener('click', () => changePreference(!checkbox.checked));
+    // A login switch must not copy the previous user's sheet automatically.
+    let firstLogin = !window.currentUserId;
     window.addEventListener('firebaseAuthReady', () => {
-        if (characterData.name.trim()) saveToCloud();
+        if (firstLogin && characterData.name.trim()) saveToCloud();
+        firstLogin = false;
+    });
+    startPlayerTables(() => {
+        resetBroadcast();
+        characterData.lastRoll = null;
+        characterData.lastRollResult = null;
+        characterData.downtimeUnlocked = false;
+        document.getElementById('rollResult').textContent = '';
+        document.querySelectorAll('.move-modal, .juice-modal, .deepen-modal')
+            .forEach(modal => modal.classList.add('hidden'));
+        document.querySelector('[data-move="resist"]')?.classList.remove('resist-ready');
+        handleMCTagUpdate({ detail: { reset: true, statusTags: [], storyTags: [] } });
     });
     applyMcState();
 

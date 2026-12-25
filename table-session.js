@@ -1,0 +1,237 @@
+// Shared by the MC and Player builds. A table object represents one admission.
+// Capture it before asynchronous work so a later join cannot redirect a write.
+import { ref, get, set, update, onValue } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const valid = code => /^[A-HJ-NP-Z2-9]{16}$/.test(code);
+const display = code => code.match(/.{4}/g).join('-');
+const el = id => document.getElementById(id);
+let db, isHost, onChange, identity, online = false, pending = false;
+let revision = 0;
+let attempted = false;
+let pausing = null;
+export let activeTable = null;
+
+function newCode() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => alphabet[n % 32]).join('');
+}
+
+function storageKey(uid) {
+    return 'queerz.table.' + (isHost ? 'host.' : 'player.') + uid;
+}
+
+function controls(message) {
+    if (!onChange) return;
+    el('tableEntry').hidden = !!activeTable;
+    el('tableConnected').hidden = !activeTable;
+    el('tableCode').textContent = activeTable ? display(activeTable.code) : '';
+    el('tableEntry').disabled = pending || !identity || !online;
+    if (isHost) el('pauseTable').disabled = pending || !online;
+    if (message !== undefined) el('tableMessage').textContent = message;
+}
+
+function rememberHostCode(code) {
+    // The history is local to this MC. There is no shared table directory.
+    const list = el('recentTables');
+    list.textContent = '';
+    if (!identity) return;
+    const key = storageKey(identity) + '.recent';
+    const previous = (localStorage.getItem(key) || '').split(',').filter(valid);
+    if (code) {
+        previous.unshift(code);
+        localStorage.setItem(key, [...new Set(previous)].join(','));
+    }
+    for (const item of new Set(previous)) list.appendChild(new Option(display(item), display(item)));
+}
+
+function makeTable(code, uid) {
+    const stops = new Set();
+    const table = {
+        code, uid,
+        ref(path) { return ref(db, 'tables/' + code + '/' + path); },
+        listen(source, next, failed) {
+            const off = onValue(source, value => {
+                if (activeTable === table) next(value);
+            }, error => {
+                // Rules can revoke access a moment before the pause event
+                // arrives. Give that event a chance to close this session.
+                if (pausing === table) return;
+                setTimeout(() => {
+                    if (activeTable === table) failed?.(error);
+                }, 200);
+            });
+            const stop = () => { stops.delete(stop); off(); };
+            if (activeTable === table) stops.add(stop);
+            else off();
+            return stop;
+        },
+        detach() { for (const stop of stops) stop(); }
+    };
+    return Object.freeze(table);
+}
+
+function exitTable(message, withdraw = false) {
+    const previous = activeTable;
+    if (!previous) return;
+    revision++;
+    pending = false;
+    pausing = null;
+    activeTable = null;
+    previous.detach();
+    sessionStorage.removeItem(storageKey(previous.uid));
+    el('tableInput').value = display(previous.code);
+    onChange(null);
+    controls(message);
+    if (withdraw && !isHost) {
+        // Clear only our seat. Keep the table's past roll events and personal sheet.
+        const mark = revision;
+        update(ref(db, 'tables/' + previous.code), {
+            ['playerCharacters/' + previous.uid]: null,
+            ['members/' + previous.uid]: null
+        }).catch(() => {
+            if (mark === revision) controls('Disconnected locally. The MC may still see your last summary.');
+        });
+    }
+}
+
+async function enter(create, automatic = false) {
+    if (!identity || !online || pending || activeTable) return;
+    const uid = identity;
+    const ticket = ++revision;
+    pending = true;
+    controls(create ? 'Creating table…' : 'Checking code…');
+    try {
+        const code = create ? newCode() : el('tableInput').value.toUpperCase().replace(/[\s-]/g, '');
+        if (!valid(code)) return controls('Enter all 16 letters and numbers from the MC.');
+        const table = makeTable(code, uid);
+        const open = table.ref('info/open');
+        if (create) {
+            const exists = (await get(open)).exists();
+            if (ticket !== revision) return;
+            if (exists) return controls('Code already in use. Try creating again.');
+            // Rules enforce create-only ownership even if two clients race.
+            await set(table.ref('info'), { owner: uid, open: true });
+        } else if (isHost) {
+            const info = (await get(table.ref('info'))).val();
+            if (ticket !== revision) return;
+            if (info?.owner !== uid) return controls('Only the original MC can resume this table.');
+            if (!info.open) {
+                if (automatic) return controls('Table paused. Choose Resume table to reopen it.');
+                await set(open, true);
+            }
+        } else {
+            if ((await get(open)).val() !== true) {
+                if (ticket === revision) controls('Table unavailable. Check the code or ask the MC to resume.');
+                return;
+            }
+            if (ticket !== revision) return;
+            await set(table.ref('members/' + uid), true);
+        }
+        if (ticket !== revision) return;
+        activeTable = table;
+        sessionStorage.setItem(storageKey(uid), code);
+        if (isHost) rememberHostCode(code);
+        onChange(table);
+        controls(isHost ? 'Share this code with your players.' : 'Your character summary and rolls go to this MC.');
+        table.listen(open, snapshot => {
+            if (snapshot.val() !== true && pausing !== table) {
+                exitTable('Table paused. Rejoin after the MC resumes.');
+            }
+        }, () => exitTable('Table access lost. Check the code and try again.'));
+    } catch (error) {
+        if (ticket !== revision) return;
+        const message = isHost && !create ? 'Cannot resume. Use the original MC login and code.'
+            : 'Cannot connect to that table. Check the code, connection and database permissions.';
+        if (activeTable) exitTable(message, true);
+        else controls(message);
+        console.warn('Table unavailable', error.code || error.name);
+    } finally {
+        if (ticket === revision) {
+            pending = false;
+            controls();
+        }
+    }
+}
+
+async function pause() {
+    const table = activeTable;
+    if (!table || pending || !online || !confirm('Pause for everyone? Players will need to rejoin after you resume.')) return;
+    pending = true;
+    // A local write fires the open listener before Firebase acknowledges it.
+    pausing = table;
+    controls('Pausing…');
+    try {
+        await set(table.ref('info/open'), false);
+        if (table === activeTable) exitTable('Paused for everyone. Use this code to resume.');
+    } catch {
+        if (table === activeTable) {
+            pending = false;
+            pausing = null;
+            controls('Pause failed. The table is still open.');
+        }
+    }
+}
+
+function resumeTab() {
+    if (!onChange || !identity || !online || attempted || activeTable) return;
+    attempted = true;
+    const code = sessionStorage.getItem(storageKey(identity));
+    if (code && valid(code)) {
+        el('tableInput').value = display(code);
+        enter(false, true);
+    }
+}
+
+export function tableConnection(uid, connected) {
+    online = connected;
+    if (!connected && pending && !activeTable) {
+        revision++;
+        pending = false;
+        controls('Connection interrupted. Try again when online.');
+    }
+    if (uid !== identity) {
+        revision++;
+        pending = false;
+        if (identity) {
+            attempted = true;
+            exitTable('Login changed. Connect again to continue.');
+            if (onChange) {
+                el('tableInput').value = '';
+                controls('Login changed. Connect again to continue.');
+            }
+        }
+        identity = uid;
+        if (onChange && isHost) rememberHostCode();
+    }
+    controls();
+    resumeTab();
+}
+
+export function mountTables(database, role, changed) {
+    db = database;
+    isHost = role === 'mc';
+    onChange = changed;
+    el('tableForm').addEventListener('submit', event => {
+        event.preventDefault();
+        enter(false);
+    });
+    if (isHost) {
+        rememberHostCode();
+        el('createTable').addEventListener('click', () => enter(true));
+        el('pauseTable').addEventListener('click', pause);
+    }
+    el('leaveTable').addEventListener('click', () => exitTable(
+        isHost ? 'Left table. The code stays open for players.' : 'Left table. Your sheet stays on screen.', true));
+    el('copyTable').addEventListener('click', async () => {
+        const table = activeTable;
+        if (!table) return;
+        try {
+            await navigator.clipboard.writeText(display(table.code));
+            if (table === activeTable) controls('Code copied.');
+        } catch {
+            if (table === activeTable) controls('Select the code and copy it manually.');
+        }
+    });
+    controls();
+    resumeTab();
+}

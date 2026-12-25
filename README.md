@@ -1,6 +1,14 @@
 # QUEERZ! Player Companion App v2
 
-## 2.1.0 development build
+## 2.2.0 · Join an MC’s table
+
+You can create, save and roll a character locally. To play online, open your sheet, enter the MC’s 16-character **Table code** and select **Join table**. You can paste the code with or without the dashes. If you join before opening a character, a named sheet will appear on the MC’s roster when you open it. Use **Send to MC** to resend it.
+
+**Leave table** stops the live feed, removes your seat when connected and keeps your character on screen. It clears MC tags, spotlight, scene, downtime and the last roll. Your own statuses and story tags travel with the sheet. Save or export the sheet before refreshing. This tab tries to reconnect to the same open table using the same login. If the MC pauses, wait for them to resume, then rejoin.
+
+Only share the code with your group. Anyone signed in with the code can join an open table. Previously shared rolls remain in that table’s history.
+
+## Make your character
 
 Start with **New character** or upload a previously exported sheet. The bundled characters are examples. Enter any name, pronouns, theme names, categories, motivations, power tags and weaknesses. **Character details & portraits** includes an optional house, attack, Signature choice, notes and portrait URLs. The colour field accepts six hex digits.
 
@@ -8,9 +16,9 @@ The folio uses the Creator Guide's four themes. Standard characters have at leas
 
 **Characters on this device** saves distinct copies by sheet ID. Select a saved name and suffix to reopen that sheet. Save changes before switching. Export JSON for a portable backup.
 
-**Cloud** controls the full sheet backup and defaults off unless you previously enabled it. When connected, edits to a named character still share its summary and rolls with the MC. Notes stay out of this summary. Use one active character per Firebase player at a time. This version still uses a shared table.
+**Cloud** controls the full sheet backup and defaults off unless you previously enabled it. While joined, a named character shares its summary, including the current portrait, themes, status and story tags, and its rolls. Notes stay out of this summary. Each Firebase login has one seat per table. The private backup setting is independent.
 
-For an isolated rehearsal, run the [paired browser tests](https://github.com/benwieler-commits/queerz-mc-app/tree/dev/2.1.0-multiplayer/tests) from the matching MC branch. Opening the production app directly uses its configured Firebase project.
+For local playtesting, use the [Firebase emulator setup in the MC repository](https://github.com/benwieler-commits/queerz-mc-app/tree/dev/2.2.0-table-sessions/tests). Both builds need the matching MC database rules before production rollout. Opening this app directly still uses the configured project.
 
 ---
 
@@ -197,7 +205,8 @@ index.html          # Main HTML structure
 styles.css           # Complete styling with Rainbow/Anchor themes
 app.js            # Full game mechanics & Firebase integration
 blank-character-v2.json     # Template for new characters
-firebase-config.js          # Firebase configuration (shared)
+firebase-config.js          # Firebase configuration and personal backup
+table-session.js            # Joining, leaving and detaching listeners
 ```
 
 ---

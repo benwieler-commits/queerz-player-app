@@ -4667,3 +4667,49 @@ body {
 }
 .add-power-tag:hover, .add-power-tag:focus-visible { background: #384665; }
 .theme-locked .add-power-tag { display: none; }
+
+/* Table access stays visible even when the campaign or sheet is offline. */
+#tableForm {
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 4px 0 10px;
+    min-width: 0;
+}
+#tableForm [hidden] { display: none; }
+#tableEntry, #tableConnected {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    min-width: 0;
+}
+#tableForm label, #tableConnected strong { color: #F4D35E; font-weight: bold; }
+#tableForm button, #tableInput {
+    font: 600 0.92rem Arial, sans-serif;
+    padding: 9px 12px;
+    background: #243F43;
+    color: #FFFFFF;
+    border: 1px solid #88BCBE;
+    border-radius: 7px;
+    cursor: pointer;
+    min-height: 40px;
+}
+#tableForm button:hover:enabled { background: #366267; }
+#tableForm button:disabled { opacity: 0.6; cursor: wait; }
+#tableForm :focus-visible { outline: 3px solid #F4D35E; outline-offset: 2px; }
+#tableForm #joinTable, #tableForm #createTable { background: #F4D35E; border-color: #F4D35E; color: #181625; }
+#tableForm #pauseTable { color: #FFD4D4; border-color: #E89B9B; background: #44282F; }
+#tableInput, #tableCode { font: bold 1rem monospace; text-transform: uppercase; }
+#tableInput { cursor: text; width: 25ch; max-width: 100%; min-width: 0; background: #161622; }
+#tableInput::placeholder { color: #ADAFBE; }
+#tableCode { color: #FFFFFF; user-select: all; padding: 5px 0; }
+#tableMessage { font-size: 0.9rem; color: #DFE8E7; line-height: 1.4; }
+@media (max-width: 620px) {
+    #tableEntry, #tableConnected, #tableForm label { width: 100%; }
+    #tableForm button { min-height: 44px; }
+    #tableInput { flex: 1 1 22ch; }
+}

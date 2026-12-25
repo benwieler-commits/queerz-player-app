@@ -2,7 +2,8 @@
 // FIREBASE BROADCAST - PLAYER APP
 // ================================
 
-import { database, ref, set } from './firebase-config.js';
+import { set } from './firebase-config.js';
+import { activeTable } from './table-session.js';
 
 import { push } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 
@@ -14,13 +15,11 @@ function playerTags(tags) {
 }
 
 export async function broadcastPlayerToMc(characterData) {
-  if (!database || !window.currentUserId || !characterData?.name?.trim()) {
-    console.warn('⚠️ Cannot broadcast – missing db/auth/data');
-    return false;
-  }
+  const table = activeTable;
+  if (!table || !characterData?.name?.trim()) return false;
   
   try {
-    const playerRef = ref(database, `playerCharacters/${window.currentUserId}`);
+    const playerRef = table.ref(`playerCharacters/${table.uid}`);
 
     const broadcastData = {
       name: characterData.name,
@@ -62,11 +61,12 @@ export async function broadcastPlayerToMc(characterData) {
       allStoryTags: characterData.storyTags || [],
 
       lastBroadcast: Date.now(),
-      sessionId: window.currentUserId,
+      sessionId: table.uid,
       characterLocked: !!characterData.characterLocked
     };
 
     await set(playerRef, broadcastData);
+    if (activeTable !== table) return false;
     broadcastCount++;
     lastBroadcastData = broadcastData;
 
@@ -85,18 +85,24 @@ export async function broadcastPlayerToMc(characterData) {
 // Give every action its own child. The delayed character snapshot carries
 // the same ID so the MC can merge a fallback without double-counting.
 export async function broadcastDiceRoll(roll) {
-  const uid = window.currentUserId;
-  if (!database || !uid || !roll?.characterName?.trim()) return false;
+  const table = activeTable;
+  if (!table || !roll?.characterName?.trim()) return false;
+  const uid = table.uid;
   try {
     const path = 'playerRolls/' + uid;
-    const child = roll.id ? ref(database, path + '/' + roll.id) : push(ref(database, path));
+    const child = roll.id ? table.ref(path + '/' + roll.id) : push(table.ref(path));
     if (!roll.id) roll.id = child.key;
     await set(child, { ...roll, sessionId: uid });
-    return true;
+    return table === activeTable;
   } catch (error) {
     console.error('Dice roll sync failed', error);
     return false;
   }
+}
+
+export function resetBroadcast() {
+  lastBroadcastData = null;
+  broadcastCount = 0;
 }
 
 export function getLastBroadcast() { return lastBroadcastData; }

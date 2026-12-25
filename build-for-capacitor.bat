@@ -16,6 +16,7 @@ copy styles.css www\
 copy manifest.json www\
 copy service-worker.js www\
 copy firebase-config.js www\
+copy table-session.js www\
 copy firebase-broadcast.js www\
 copy blank-character-v2.json www\
 copy favicon.ico www\

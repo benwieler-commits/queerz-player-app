@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>QUEERZ! Player Companion v2.1.0</title>
+    <title>QUEERZ! Player Companion v2.2.0</title>
 
     <!-- PWA Meta Tags -->
     <meta name="description" content="Digital companion app for players in the QUEERZ! tabletop role-playing game">
@@ -41,15 +41,30 @@
             <button id="portraitToggle" class="btn-toggle">📸 Toggle Portrait</button>
             <button id="cloudSyncToggle" class="btn-cloud cloud-disabled">☁️ Cloud: OFF</button>
         </div>
+        <form id="tableForm" aria-label="Multiplayer table">
+            <fieldset id="tableEntry" disabled>
+                <label for="tableInput">Table code</label>
+                <input id="tableInput" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false"
+                    autocapitalize="characters" autocomplete="off" aria-describedby="tableMessage">
+                <button type="submit" id="joinTable">Join table</button>
+            </fieldset>
+            <div id="tableConnected" hidden>
+                <strong>At table</strong>
+                <output id="tableCode"></output>
+                <button id="copyTable" type="button">Copy code</button>
+                <button id="leaveTable" type="button">Leave table</button>
+            </div>
+            <span id="tableMessage" role="status">Joining shares your character summary, statuses and rolls with this MC.</span>
+        </form>
         <div class="sync-status">
             <span id="cloudBadge" class="badge cloud-offline">☁️</span>
             <span id="syncBadge" role="status" class="badge offline">Connecting…</span>
-            <span id="mcStatus" class="mc-status">Waiting for MC...</span>
+            <span id="mcStatus" class="mc-status">No table joined</span>
         </div>
         <div class="header-settings" style="padding: 8px 20px; background: rgba(0,0,0,0.2); border-top: 1px solid rgba(74, 124, 126, 0.3);">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9em;">
                 <input type="checkbox" id="disableCloudSave" style="cursor: pointer;">
-                <span>Disable automatic cloud saves. Your character summary and rolls still sync with the MC.</span>
+                <span>Disable automatic cloud saves. Your summary and rolls still sync while at a table.</span>
             </label>
         </div>
     </header>
