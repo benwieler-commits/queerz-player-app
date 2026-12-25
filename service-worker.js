@@ -1,4 +1,5 @@
-const CACHE_NAME = 'queerz-player-v1';
+const CACHE_PREFIX = 'queerz-player-v';
+const CACHE_NAME = CACHE_PREFIX + '2.1.0';
 const urlsToCache = [
   './',
   './index.html',
@@ -18,9 +19,6 @@ self.addEventListener('install', (event) => {
         console.log('Opened cache');
         return cache.addAll(urlsToCache);
       })
-      .catch((error) => {
-        console.log('Cache installation failed:', error);
-      })
   );
   // Force the waiting service worker to become the active service worker
   self.skipWaiting();
@@ -28,8 +26,10 @@ self.addEventListener('install', (event) => {
 
 // Fetch event - serve from cache, fallback to network
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
   event.respondWith(
-    caches.match(event.request)
+    caches.open(CACHE_NAME).then(cache => cache.match(event.request))
       .then((response) => {
         // Cache hit - return response
         if (response) {
@@ -62,7 +62,8 @@ self.addEventListener('fetch', (event) => {
           return response;
         }).catch(() => {
           // Network request failed, try to return cached version
-          return caches.match('./index.html');
+          if (event.request.mode === 'navigate') return caches.match('./index.html', { cacheName: CACHE_NAME });
+          return Response.error();
         });
       })
   );
@@ -70,20 +71,17 @@ self.addEventListener('fetch', (event) => {
 
 // Activate event - clean up old caches
 self.addEventListener('activate', (event) => {
-  const cacheWhitelist = [CACHE_NAME];
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheWhitelist.indexOf(cacheName) === -1) {
+          if (cacheName.startsWith(CACHE_PREFIX) && cacheName !== CACHE_NAME) {
             return caches.delete(cacheName);
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  // Claim clients to activate immediately
-  return self.clients.claim();
 });
 
 // Background sync for offline changes (optional enhancement)

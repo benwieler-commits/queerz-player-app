@@ -8,6 +8,11 @@
 
   "name": "",
   "pronouns": "",
+  "houseAffiliation": "",
+  "houseBasicAttack": "",
+  "signatureThemeIndex": 0,
+  "notes": "",
+  "clues": 0,
   "civilianPortrait": "",
   "qfactorPortrait": "",
   "currentPortraitMode": "civilian",

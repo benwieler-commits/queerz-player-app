@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>QUEERZ! Player Companion v2</title>
+    <title>QUEERZ! Player Companion v2.1.0</title>
 
     <!-- PWA Meta Tags -->
     <meta name="description" content="Digital companion app for players in the QUEERZ! tabletop role-playing game">
@@ -34,6 +34,7 @@
         <div class="header-controls">
             <label for="characterUpload" class="btn-upload">📁 Upload JSON</label>
             <input type="file" id="characterUpload" accept=".json" style="display: none;">
+            <button id="newCharacterBtn" class="btn-save">＋ New character</button>
             <button id="exportBtn" class="btn-save">💾 Export JSON</button>
             <button id="sendToMcBtn" class="btn-send-mc">📤 Send to MC</button>
             <button id="lockCharacterBtn" class="btn-lock">🔒 Lock Character</button>
@@ -42,13 +43,13 @@
         </div>
         <div class="sync-status">
             <span id="cloudBadge" class="badge cloud-offline">☁️</span>
-            <span id="syncBadge" class="badge offline">●</span>
+            <span id="syncBadge" role="status" class="badge offline">Connecting…</span>
             <span id="mcStatus" class="mc-status">Waiting for MC...</span>
         </div>
         <div class="header-settings" style="padding: 8px 20px; background: rgba(0,0,0,0.2); border-top: 1px solid rgba(74, 124, 126, 0.3);">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9em;">
                 <input type="checkbox" id="disableCloudSave" style="cursor: pointer;">
-                <span>🚫 Disable Automatic Cloud Save (Still broadcasts to MC)</span>
+                <span>Disable automatic cloud saves. Your character summary and rolls still sync with the MC.</span>
             </label>
         </div>
     </header>
@@ -65,10 +66,11 @@
                         <option value="rainbow">🌈 Rainbow (Runway)</option>
                         <option value="anchor">⚓ Anchor (Realness)</option>
                     </select>
-                    <input type="text" class="theme-name-input" placeholder="Theme Name">
+                    <input type="text" class="theme-name-input" placeholder="Theme Name" aria-label="Theme name">
                 </div>
 
                 <!-- Rainbow Trackers -->
+                <input class="theme-category" type="text" aria-label="Theme category" placeholder="Theme category (optional)">
                 <div class="rainbow-trackers">
                     <div class="growth-track">
                         <label>GROWTH</label>
@@ -109,7 +111,7 @@
                 </div>
 
                 <div class="runway-quote">
-                    <textarea class="runway-quote-input" placeholder="Your runway quote or identity statement..."></textarea>
+                    <textarea class="runway-quote-input" placeholder="Your Runway or Anchor…"></textarea>
                 </div>
 
                 <div class="theme-tags">
@@ -135,6 +137,7 @@
                                 <input type="text" class="tag-input" placeholder="Locked Tag 6" disabled>
                             </li>
                         </ul>
+                        <button type="button" class="add-power-tag">＋ Add power tag</button>
                     </div>
                     <div class="weakness-tag">
                         <h4>WEAKNESS TAG</h4>
@@ -150,9 +153,10 @@
                         <option value="rainbow">🌈 Rainbow (Runway)</option>
                         <option value="anchor">⚓ Anchor (Realness)</option>
                     </select>
-                    <input type="text" class="theme-name-input" placeholder="Theme Name">
+                    <input type="text" class="theme-name-input" placeholder="Theme Name" aria-label="Theme name">
                 </div>
 
+                <input class="theme-category" type="text" aria-label="Theme category" placeholder="Theme category (optional)">
                 <div class="rainbow-trackers">
                     <div class="growth-track">
                         <label>GROWTH</label>
@@ -192,7 +196,7 @@
                 </div>
 
                 <div class="runway-quote">
-                    <textarea class="runway-quote-input" placeholder="Your runway quote or identity statement..."></textarea>
+                    <textarea class="runway-quote-input" placeholder="Your Runway or Anchor…"></textarea>
                 </div>
 
                 <div class="theme-tags">
@@ -218,6 +222,7 @@
                                 <input type="text" class="tag-input" placeholder="Locked Tag 6" disabled>
                             </li>
                         </ul>
+                        <button type="button" class="add-power-tag">＋ Add power tag</button>
                     </div>
                     <div class="weakness-tag">
                         <h4>WEAKNESS TAG</h4>
@@ -237,11 +242,29 @@
                     <input type="text" id="characterPronouns" placeholder="Pronouns" class="pronouns-input">
                     <div class="house-affiliation" id="houseAffiliation">
                         <span class="house-label">House:</span>
-                        <span class="house-name" id="houseNameDisplay">Unknown House</span>
+                        <span class="house-name" id="houseNameDisplay">Unaffiliated</span>
                     </div>
+                    <details class="character-details">
+                        <summary>Character details &amp; portraits</summary>
+                        <label>House<input id="houseName" type="text" placeholder="Optional"></label>
+                        <label>House basic attack<input id="houseAttack" type="text"></label>
+                        <label>Signature theme<select id="signatureChoice"></select></label>
+                        <button type="button" id="useHouseAttack" class="add-power-tag">Add attack to Signature tags</button>
+                        <label>Civilian portrait URL<input id="civilianUrl" type="url" placeholder="https://…"></label>
+                        <label>Q-Factor portrait URL<input id="qfactorUrl" type="url" placeholder="https://…"></label>
+                        <label>Character notes<textarea id="sheetNotes" rows="3"></textarea></label>
+                    </details>
+                    <details class="character-details">
+                        <summary>Characters on this device</summary>
+                        <p>Save a copy in this browser. Export JSON for a backup you can take to another device.</p>
+                        <button type="button" class="btn-save" id="saveDevice">Save this character</button>
+                        <label>Saved characters<select id="deviceSheets"></select></label>
+                        <button type="button" class="btn-save" id="openDevice" disabled>Open selected character</button>
+                    </details>
                     <div class="color-picker-section">
                         <label for="themeColor">Theme Color:</label>
                         <input type="color" id="themeColor" value="#4A7C7E">
+                        <input id="themeHex" type="text" aria-label="Theme hex color" value="#4A7C7E" maxlength="7" spellcheck="false">
                     </div>
                 </div>
             </div>
@@ -255,6 +278,7 @@
                         <p id="sceneInfo">Waiting for scene...</p>
                         <strong style="margin-top: 8px; display: block;">NPC/Spotlight:</strong>
                         <p id="spotlightInfo">—</p>
+                        <p id="playerSpotlight" role="status"></p>
                         <!-- Image overlay container -->
                         <div class="scene-portrait-container">
                             <img id="sceneImage" src="" alt="Scene" class="scene-image">
@@ -279,34 +303,34 @@
                 <h3>📖 Select Your Core Move</h3>
                 <p class="move-hint">⚠️ REQUIRED: Click a move before rolling!</p>
                 <div class="move-icons">
-                    <div class="move-icon" data-move="strike-a-pose" title="Strike a Pose">
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="strike-a-pose" title="Strike a Pose">
                         <img src="images/moves/move-strike-a-pose.png" alt="Strike a Pose" class="move-image">
                         <span>Strike a Pose</span>
-                    </div>
-                    <div class="move-icon" data-move="slay" title="Slay">
+                    </button>
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="slay" title="Slay">
                         <img src="images/moves/move-slay.png" alt="Slay" class="move-image">
                         <span>Slay</span>
-                    </div>
-                    <div class="move-icon" data-move="get-a-clue" title="Get a Clue">
+                    </button>
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="get-a-clue" title="Get a Clue">
                         <img src="images/moves/move-get-a-clue.png" alt="Get a Clue" class="move-image">
                         <span>Get a Clue</span>
-                    </div>
-                    <div class="move-icon" data-move="talk-it-out" title="Talk It Out">
+                    </button>
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="talk-it-out" title="Talk It Out">
                         <img src="images/moves/move-talk-it-out.png" alt="Talk It Out" class="move-image">
                         <span>Talk It Out</span>
-                    </div>
-                    <div class="move-icon" data-move="care" title="Care">
+                    </button>
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="care" title="Care">
                         <img src="images/moves/move-care.png" alt="Care" class="move-image">
                         <span>Care</span>
-                    </div>
-                    <div class="move-icon" data-move="be-vulnerable" title="Be Vulnerable">
+                    </button>
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="be-vulnerable" title="Be Vulnerable">
                         <img src="images/moves/move-be-vulnerable.png" alt="Be Vulnerable" class="move-image">
                         <span>Be Vulnerable</span>
-                    </div>
-                    <div class="move-icon" data-move="resist" title="Resist">
+                    </button>
+                    <button type="button" class="move-icon" aria-pressed="false" data-move="resist" title="Resist">
                         <img src="images/moves/move-resist.png" alt="Resist" class="move-image">
                         <span>Resist</span>
-                    </div>
+                    </button>
                 </div>
                 <div id="selectedMoveDisplay" class="selected-move-display">No move selected</div>
             </div>
@@ -382,9 +406,10 @@
                         <option value="rainbow">🌈 Rainbow (Runway)</option>
                         <option value="anchor">⚓ Anchor (Realness)</option>
                     </select>
-                    <input type="text" class="theme-name-input" placeholder="Theme Name">
+                    <input type="text" class="theme-name-input" placeholder="Theme Name" aria-label="Theme name">
                 </div>
 
+                <input class="theme-category" type="text" aria-label="Theme category" placeholder="Theme category (optional)">
                 <div class="rainbow-trackers">
                     <div class="growth-track">
                         <label>GROWTH</label>
@@ -424,7 +449,7 @@
                 </div>
 
                 <div class="runway-quote">
-                    <textarea class="runway-quote-input" placeholder="Your runway quote or identity statement..."></textarea>
+                    <textarea class="runway-quote-input" placeholder="Your Runway or Anchor…"></textarea>
                 </div>
 
                 <div class="theme-tags">
@@ -450,6 +475,7 @@
                                 <input type="text" class="tag-input" placeholder="Locked Tag 6" disabled>
                             </li>
                         </ul>
+                        <button type="button" class="add-power-tag">＋ Add power tag</button>
                     </div>
                     <div class="weakness-tag">
                         <h4>WEAKNESS TAG</h4>
@@ -465,9 +491,10 @@
                         <option value="rainbow">🌈 Rainbow (Runway)</option>
                         <option value="anchor" selected>⚓ Anchor (Realness)</option>
                     </select>
-                    <input type="text" class="theme-name-input" placeholder="Theme Name">
+                    <input type="text" class="theme-name-input" placeholder="Theme Name" aria-label="Theme name">
                 </div>
 
+                <input class="theme-category" type="text" aria-label="Theme category" placeholder="Theme category (optional)">
                 <div class="rainbow-trackers" style="display: none;">
                     <div class="growth-track">
                         <label>GROWTH</label>
@@ -507,7 +534,7 @@
                 </div>
 
                 <div class="runway-quote">
-                    <textarea class="runway-quote-input" placeholder="Your runway quote or identity statement..."></textarea>
+                    <textarea class="runway-quote-input" placeholder="Your Runway or Anchor…"></textarea>
                 </div>
 
                 <div class="theme-tags">
@@ -533,6 +560,7 @@
                                 <input type="text" class="tag-input" placeholder="Locked Tag 6" disabled>
                             </li>
                         </ul>
+                        <button type="button" class="add-power-tag">＋ Add power tag</button>
                     </div>
                     <div class="weakness-tag">
                         <h4>WEAKNESS TAG</h4>
@@ -732,90 +760,6 @@
             <div class="deepen-modal-footer">
                 <button id="confirmDeepenBtn" class="btn-deepen-confirm">Confirm</button>
                 <button id="cancelDeepenBtn" class="btn-deepen-cancel">Cancel</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- SLAY UPGRADES MODAL -->
-    <div id="slayUpgradesModal" class="move-modal hidden">
-        <div class="move-modal-content">
-            <div class="move-modal-header">
-                <h2>⚔️ SLAY UPGRADES</h2>
-                <p class="upgrade-instruction">Choose <span id="slayUpgradeCount">1</span> upgrade(s)</p>
-                <p class="power-used">Power Used: <span id="slayPowerDisplay">0</span></p>
-            </div>
-
-            <div class="upgrades-list">
-                <label class="upgrade-option">
-                    <input type="checkbox" value="Killing it!">
-                    <div class="upgrade-details">
-                        <span class="upgrade-icon">⚡</span>
-                        <div>
-                            <strong>Killing it!</strong><br>
-                            <span class="upgrade-desc">They can't counterattack (fight/argument) OR no concessions (threatening)</span>
-                        </div>
-                    </div>
-                </label>
-
-                <label class="upgrade-option">
-                    <input type="checkbox" value="More power">
-                    <div class="upgrade-details">
-                        <span class="upgrade-icon">💪</span>
-                        <div>
-                            <strong>More power</strong><br>
-                            <span class="upgrade-desc">+1 status tier</span>
-                        </div>
-                    </div>
-                </label>
-
-                <label class="upgrade-option">
-                    <input type="checkbox" value="More coverage">
-                    <div class="upgrade-details">
-                        <span class="upgrade-icon">👥</span>
-                        <div>
-                            <strong>More coverage</strong><br>
-                            <span class="upgrade-desc">Affect small group</span>
-                        </div>
-                    </div>
-                </label>
-
-                <label class="upgrade-option">
-                    <input type="checkbox" value="Take something">
-                    <div class="upgrade-details">
-                        <span class="upgrade-icon">🎯</span>
-                        <div>
-                            <strong>Take something</strong><br>
-                            <span class="upgrade-desc">Remove/get story tag from them</span>
-                        </div>
-                    </div>
-                </label>
-
-                <label class="upgrade-option">
-                    <input type="checkbox" value="Keep focused">
-                    <div class="upgrade-details">
-                        <span class="upgrade-icon">👀</span>
-                        <div>
-                            <strong>Keep focused</strong><br>
-                            <span class="upgrade-desc">They stay focused on you</span>
-                        </div>
-                    </div>
-                </label>
-
-                <label class="upgrade-option">
-                    <input type="checkbox" value="Make a comeback">
-                    <div class="upgrade-details">
-                        <span class="upgrade-icon">🔄</span>
-                        <div>
-                            <strong>Make a comeback</strong><br>
-                            <span class="upgrade-desc">Reduce your own negative status by 1 tier</span>
-                        </div>
-                    </div>
-                </label>
-            </div>
-
-            <div class="move-modal-footer">
-                <button onclick="confirmSlayUpgrades()" class="btn-confirm">Confirm Selection</button>
-                <button onclick="closeSlayUpgradesModal()" class="btn-cancel">Cancel</button>
             </div>
         </div>
     </div>

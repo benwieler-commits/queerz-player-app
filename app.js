@@ -5,11 +5,11 @@
 
 import {
     saveCharacterToCloud,
-    loadCharactersFromCloud
+    applyMcState
 } from './firebase-config.js';
 
 import {
-    broadcastPlayerToMc
+    broadcastPlayerToMc, broadcastDiceRoll
 } from './firebase-broadcast.js';
 
 // ================================
@@ -19,11 +19,16 @@ import {
 let characterData = {
     name: '',
     pronouns: '',
+    houseAffiliation: '',
+    houseBasicAttack: '',
+    notes: '',
+    signatureThemeIndex: 0,
     civilianPortrait: '',
     qfactorPortrait: '',
     currentPortraitMode: 'civilian', // 'civilian' or 'qfactor'
     themeColor: '#4A7C7E',
     juice: 0,
+    pendingJuice: 0,
     clues: 0, // NEW: Clues tracker
     characterLocked: false, // NEW: Lock character after creation
     downtimeUnlocked: false, // NEW: MC can unlock Growth/Shade/Release during Downtime
@@ -49,6 +54,13 @@ let characterData = {
 // IMPORTANT: Expose characterData globally IMMEDIATELY so firebase-config.js can access it
 // This must happen before any MC broadcasts are received
 window.characterData = characterData;
+const emptySheet = JSON.stringify(characterData);
+
+function newCharacterId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+}
+characterData.characterId = newCharacterId();
 
 function createEmptyTheme(type = 'rainbow') {
     return {
@@ -82,7 +94,14 @@ function initializeThemes() {
         typeSelector.value = theme.type;
         typeSelector.addEventListener('change', () => {
             theme.type = typeSelector.value;
+            renderSignature();
             updateThemeVisuals(card, index);
+            saveToCloud();
+        });
+
+        const category = card.querySelector('.theme-category');
+        category.addEventListener('input', () => {
+            theme.themeCategory = category.value;
             saveToCloud();
         });
 
@@ -91,6 +110,7 @@ function initializeThemes() {
         nameInput.value = theme.name;
         nameInput.addEventListener('input', () => {
             theme.name = nameInput.value;
+            renderSignature();
             saveToCloud();
         });
 
@@ -99,6 +119,9 @@ function initializeThemes() {
         quoteInput.value = theme.quote;
         quoteInput.addEventListener('input', () => {
             theme.quote = quoteInput.value;
+            if ('runway' in theme) theme.runway = theme.quote;
+            if ('identity' in theme) theme.identity = theme.quote;
+            if ('anchor' in theme) theme.anchor = theme.quote;
             saveToCloud();
         });
 
@@ -107,6 +130,9 @@ function initializeThemes() {
 
         // Power tags
         setupPowerTags(card, index);
+        card.querySelector('.add-power-tag').addEventListener('click', () => {
+            if (!theme.locked) addPowerSlot(index);
+        });
 
         // Weakness tag
         setupWeaknessTag(card, index);
@@ -265,20 +291,28 @@ function updateTrackDisplay(card, themeIndex) {
 function checkGrowthCompletion(themeIndex) {
     const theme = characterData.themes[themeIndex];
 
-    if (theme.unlockedTags < 6) {
-        // Unlock next tag
-        theme.unlockedTags++;
-        alert(`✨ Growth Complete! You've unlocked tag #${theme.unlockedTags} in ${theme.name || 'this theme'}!`);
+    theme.growth = 0;
+    addPowerSlot(themeIndex);
+    alert(`✨ Growth complete! Tag #${theme.unlockedTags} unlocked in ${theme.name || 'this theme'}.`);
+}
 
-        // Reset growth
-        theme.growth = 0;
-
-        updateTagUnlockStatus(themeIndex);
-    } else {
-        // All tags unlocked
-        alert(`🌟 All tags unlocked in ${theme.name || 'this theme'}!\n\nYou can now create a new theme with enhanced tags!`);
-        theme.growth = 0;
+// Use the next reserved slot first, then extend the list. Never replace a
+// player's text or re-index an existing combo when adding a new ability.
+function addPowerSlot(index) {
+    const theme = characterData.themes[index];
+    const card = document.querySelectorAll('.theme-card')[index];
+    const slot = theme.unlockedTags++;
+    if (slot === theme.powerTags.length) {
+        theme.powerTags.push('');
+        theme.burntPowerTags.push(false);
     }
+    setupPowerTags(card, index);
+    updateTagUnlockStatus(index);
+    const input = card.querySelectorAll('.tag-input')[slot];
+    input.placeholder = 'Power Tag ' + (slot + 1);
+    input.focus();
+    saveToCloud();
+    return slot;
 }
 
 function updateTagUnlockStatus(themeIndex) {
@@ -293,12 +327,18 @@ function updateTagUnlockStatus(themeIndex) {
         if (i < theme.unlockedTags) {
             item.classList.remove('greyed-tag');
             item.classList.add('unlocked');
-            if (input) input.disabled = false;
+            if (input) {
+                input.disabled = false;
+                input.placeholder = 'Power Tag ' + (i + 1);
+            }
             if (burnBtn) burnBtn.disabled = false;
         } else {
             item.classList.add('greyed-tag');
             item.classList.remove('unlocked');
-            if (input) input.disabled = true;
+            if (input) {
+                input.disabled = true;
+                input.placeholder = 'Locked Tag ' + (i + 1);
+            }
             if (burnBtn) burnBtn.disabled = true;
         }
     });
@@ -333,6 +373,7 @@ function lockThemeFields(themeIndex) {
     if (weaknessInput) weaknessInput.readOnly = true;
 
     // Add visual locked class
+    card.querySelector('.theme-category').readOnly = true;
     card.classList.add('theme-locked');
 }
 
@@ -365,11 +406,13 @@ function unlockThemeFields(themeIndex) {
     if (weaknessInput) weaknessInput.readOnly = false;
 
     // Remove visual locked class
+    card.querySelector('.theme-category').readOnly = false;
     card.classList.remove('theme-locked');
 }
 
 function lockAllCharacterFields() {
     characterData.characterLocked = true;
+    renderSignature();
     characterData.themes.forEach((theme, index) => {
         theme.locked = true;
         lockThemeFields(index);
@@ -391,10 +434,25 @@ function lockAllCharacterFields() {
 
 function setupPowerTags(card, themeIndex) {
     const theme = characterData.themes[themeIndex];
+    const list = card.querySelector('.tag-list');
+    // The standard folio has six slots. Keep extra slots supplied by an
+    // advanced or homebrew character usable instead of hiding their tags.
+    while (list.children.length < theme.powerTags.length) {
+        const item = document.createElement('li');
+        item.className = 'tag-item extra-slot';
+        const input = document.createElement('input');
+        input.className = 'tag-input';
+        input.type = 'text';
+        input.placeholder = 'Power Tag ' + (list.children.length + 1);
+        item.appendChild(input);
+        list.appendChild(item);
+    }
     const tagItems = card.querySelectorAll('.tag-item');
-
     tagItems.forEach((item, tagIndex) => {
+        item.hidden = tagIndex >= theme.powerTags.length;
         const input = item.querySelector('.tag-input');
+        if (input.dataset.bound) return;
+        input.dataset.bound = 'true';
 
         // Set initial value
         input.value = theme.powerTags[tagIndex] || '';
@@ -548,7 +606,10 @@ function setupMoveSelection() {
     moveIcons.forEach(icon => {
         icon.addEventListener('click', () => {
             // Deselect all
-            moveIcons.forEach(i => i.classList.remove('selected'));
+            moveIcons.forEach(i => {
+                i.classList.remove('selected');
+                i.setAttribute('aria-pressed', i === icon ? 'true' : 'false');
+            });
 
             // Select this one
             icon.classList.add('selected');
@@ -656,7 +717,7 @@ function handleSlayResult(isSuccess, isPartial, isMiss, power) {
 function handleGetAClueResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    const cluesGained = power;
+    const cluesGained = Math.max(0, power);
     characterData.clues += cluesGained;
     updateCluesDisplay();
 
@@ -670,7 +731,7 @@ function handleTalkItOutResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
     setTimeout(() => {
-        openTalkItOutModal(isPartial, power);
+        openTalkItOutModal(power, isPartial);
     }, 500);
 }
 
@@ -695,6 +756,33 @@ function handleBeVulnerableResult(isSuccess, isPartial, isMiss, power) {
     // Complications are already displayed inline by displayBeVulnerableResult
     // No additional modal needed - the inline display handles everything
     console.log('⚡ Be Vulnerable result processed - complications shown inline');
+}
+
+function appliedTagNames() {
+    return characterData.clickedTags.map(key => {
+        const match = /^theme(\d+)-(?:power(\d+)|weakness)$/.exec(key);
+        if (!match) return key;
+        const theme = characterData.themes[match[1]];
+        return match[2] === undefined ? theme.weaknessTag : theme.powerTags[match[2]];
+    }).filter(Boolean);
+}
+
+function recordRoll(dice, total, power, result, resultText, burntTag = null) {
+    const roll = {
+        characterId: characterData.characterId, characterName: characterData.name, move: characterData.selectedMove,
+        moveName: getMoveDisplayName(characterData.selectedMove),
+        dice, total, power, result, resultText, timestamp: Date.now(),
+        burntTag, burntTagUsed: !!burntTag, guaranteedHit: !!burntTag,
+        tags: burntTag ? [burntTag] : appliedTagNames(),
+        breakdown: burntTag ? 'Burn for a hit' : document.getElementById('powerBreakdown').textContent,
+        juiceSpent: burntTag ? 0 : characterData.pendingJuice,
+        statusPower: statusPower()
+    };
+    characterData.lastRoll = roll;
+    // Firebase supplies the event ID synchronously, before the sheet copy.
+    broadcastDiceRoll(roll).then(sent => {
+        if (!sent) showNotification('Roll kept on this sheet. MC delivery could not be confirmed.');
+    });
 }
 
 function setupDiceRoller() {
@@ -745,7 +833,7 @@ function setupDiceRoller() {
 
             if (isStrikeAPose) {
                 // Strike a Pose: Gain Juice = Power used
-                juiceGained = power;
+                juiceGained = Math.max(0, power);
             } else {
                 // Normal moves: +1 Juice
                 juiceGained = 1;
@@ -755,14 +843,12 @@ function setupDiceRoller() {
             resultText = '💥 MISS!';
             juiceGained = 0;
 
-            // Check for weakness + miss = auto-growth
-            if (characterData.usedWeakness) {
-                autoIncreaseGrowth();
-            }
         }
 
+        markWeaknessGrowth();
+
         rollResult.className = `roll-result ${resultClass}`;
-        const powerDisplay = power !== 0 ? ` + ${power} (power)` : '';
+        const powerDisplay = power ? ` ${power < 0 ? '−' : '+'} ${Math.abs(power)} (power)` : '';
         rollResult.textContent = `${resultText}\nRolled: ${die1} + ${die2}${powerDisplay} = ${total}`;
 
         // Store roll result for Juice spending and MC display
@@ -779,18 +865,8 @@ function setupDiceRoller() {
             timestamp: Date.now()
         };
 
-        // Store roll data for MC broadcast
-        characterData.lastRoll = {
-            move: characterData.selectedMove,
-            moveName: getMoveDisplayName(characterData.selectedMove),
-            dice: [die1, die2],
-            baseBonus: 0,
-            power: power,
-            total: total,
-            result: total >= 10 ? 'success' : (total >= 7 ? 'partial' : 'miss'),
-            resultText: resultText,
-            timestamp: Date.now()
-        };
+        recordRoll([die1, die2], total, power, resultClass, resultText);
+        characterData.pendingJuice = 0;
 
         // Add juice
         characterData.juice += juiceGained;
@@ -809,11 +885,9 @@ function setupDiceRoller() {
 
         // Remove Temporary MC tags that were clicked
         removeTemporaryMCTags();
-
-        saveToCloud();
-
-        // Handle move-specific results
         handleMoveSpecificResult(characterData.selectedMove, total, power);
+        if (characterData.name.trim()) broadcastToMc();
+        saveToCloud();
     });
 
     // BURN TAG FOR GUARANTEED HIT
@@ -878,38 +952,16 @@ function setupDiceRoller() {
         characterData.burntTags.push({
             type: selectedTag.type,
             themeIndex: selectedTag.themeIndex,
-            tagIndex: selectedTag.type === 'power' ? selectedTag.tagIndex : undefined,
+            tagIndex: selectedTag.type === 'power' ? selectedTag.tagIndex : null,
             name: selectedTag.name
         });
 
-        // Calculate status modifier for final power
-        let statusModifier = 0;
-        characterData.currentStatuses.forEach(status => {
-            if (status.isOngoing && status.modifier) {
-                statusModifier += status.modifier;
-            } else if (status.isTemporary && status.clicked && status.modifier) {
-                statusModifier += status.modifier;
-            } else if (status.positive && status.tier) {
-                statusModifier += status.tier;
-            } else if (!status.positive && status.tier) {
-                statusModifier -= status.tier;
-            }
-        });
-
-        characterData.storyTags.forEach(tag => {
-            if (tag.isOngoing && tag.modifier) {
-                statusModifier += tag.modifier;
-            } else if (tag.isTemporary && tag.clicked && tag.modifier) {
-                statusModifier += tag.modifier;
-            }
-        });
-
-        const finalPower = 3 + statusModifier;
-        const finalTotal = 7 + statusModifier;
-
-        // Display guaranteed hit result
+        // Demo Game p. 22: the total is fixed at 7. Only statuses modify
+        // the effect Power of 3. No dice, clicked power tags or combos.
+        const finalPower = 3 + statusPower();
+        const finalTotal = 7;
         rollResult.className = 'roll-result partial guaranteed-hit';
-        rollResult.innerHTML = `🔥 <strong>TAG BURNED FOR GUARANTEED HIT!</strong><br><br>Result: 7 + Power ${finalPower} = ${finalTotal}<br><br>Tag Burnt: "${selectedTag.name}"<br><br>⚡ PARTIAL SUCCESS (Guaranteed)`;
+        rollResult.textContent = `🔥 Burnt ${selectedTag.name} · Guaranteed hit 7 · Power ${finalPower}`;
 
         // Store roll result for MC display
         characterData.lastRollResult = {
@@ -927,8 +979,8 @@ function setupDiceRoller() {
             timestamp: Date.now()
         };
 
-        // Add juice (partial success = 1 juice)
-        characterData.juice += 1;
+        recordRoll([], finalTotal, finalPower, 'partial', '🔥 GUARANTEED HIT!', selectedTag.name);
+        characterData.juice += characterData.selectedMove === 'strike-a-pose' ? Math.max(0, finalPower) : 1;
         updateJuiceDisplay();
 
         showNotification(`🔥 Tag Burned: ${selectedTag.name}`);
@@ -937,12 +989,11 @@ function setupDiceRoller() {
         updateAllThemes();
         updateBurntTagsDisplay();
 
-        // NOTE: Tags remain clicked until player presses "Reset Dice & Clear Applied Tags"
-        // This allows players to see which tags they used for the roll
-
-        // Remove Temporary MC tags that were clicked
+        // A burn replaces the normal tag selection.
+        clearAppliedTags();
         removeTemporaryMCTags();
-
+        handleMoveSpecificResult(characterData.selectedMove, finalTotal, finalPower);
+        if (characterData.name.trim()) broadcastToMc();
         saveToCloud();
     });
 
@@ -1010,7 +1061,7 @@ function displaySlayResult(rollTotal, power) {
 function displayGetAClueResult(rollTotal, power) {
     if (rollTotal >= 7) {
         // Generate Clues = Power
-        const cluesGained = power;
+        const cluesGained = Math.max(0, power);
         characterData.clues += cluesGained;
         updateCluesDisplay();
 
@@ -1247,7 +1298,7 @@ function updateClueQuestionsList() {
         questionDiv.className = 'clue-question-item';
         questionDiv.innerHTML = `
             <span class="question-number">${index + 1}.</span>
-            <span class="question-text">${q}</span>
+            <span class="question-text">${escapeHtml(q)}</span>
         `;
         questionsList.appendChild(questionDiv);
     });
@@ -1430,7 +1481,8 @@ function renderCareStatusList() {
     // Filter and display statuses
     let visibleCount = 0;
     characterData.currentStatuses.forEach((status, index) => {
-        const category = categorizeStatus(status.name);
+        const category = status.modifier > 0 ? 'positive'
+            : status.modifier < 0 ? 'negative' : categorizeStatus(status.name);
 
         // Apply filters
         if (category === 'negative' && !window.careModalState.showNegative) return;
@@ -1440,7 +1492,7 @@ function renderCareStatusList() {
         visibleCount++;
         const statusDiv = document.createElement('div');
         statusDiv.className = 'care-removable-item';
-        const tier = status.tier || Math.abs(status.modifier) || 1;
+        const tier = Number(status.tier) || Math.abs(status.modifier) || 1;
 
         // Add category indicator
         let categoryIcon = '';
@@ -1451,7 +1503,7 @@ function renderCareStatusList() {
         statusDiv.innerHTML = `
             <label>
                 <input type="checkbox" data-type="status" data-index="${index}" data-tier="${tier}">
-                <span>${categoryIcon} ${status.name} (Tier ${tier})</span>
+                <span>${categoryIcon} ${escapeHtml(status.name)} (Tier ${tier})</span>
             </label>
         `;
         statusList.appendChild(statusDiv);
@@ -1504,7 +1556,7 @@ function renderCareStoryTagList() {
         tagDiv.innerHTML = `
             <label>
                 <input type="checkbox" data-type="story-tag" data-index="${index}" data-tier="1">
-                <span>○ ${tag.name} (1 point)</span>
+                <span>○ ${escapeHtml(tag.name)} (1 point)</span>
             </label>
         `;
         storyTagList.appendChild(tagDiv);
@@ -1653,6 +1705,21 @@ function removeTemporaryMCTags() {
     // Update displays
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
+    updatePowerDisplay();
+}
+
+// The strongest relevant help and hindrance apply once each (Demo p. 21).
+// Legacy statuses may have a signed modifier or only a tier.
+function statusPower() {
+    let help = 0;
+    let hindrance = 0;
+    for (const status of characterData.currentStatuses) {
+        if (status.isTemporary && !status.clicked) continue;
+        const modifier = Number(status.modifier ?? (status.positive ? status.tier : -status.tier)) || 0;
+        help = Math.max(help, modifier);
+        hindrance = Math.min(hindrance, modifier);
+    }
+    return help + hindrance;
 }
 
 function calculateTotalPower() {
@@ -1673,36 +1740,20 @@ function calculateTotalPower() {
         breakdown.push(`Weakness: -${weaknessClicks}`);
     }
 
-    // Status tags - Ongoing tags are automatically applied, Temporary only if clicked
-    let statusModifier = 0;
-    characterData.currentStatuses.forEach(status => {
-        if (status.isOngoing && status.modifier) {
-            // Ongoing tags are always applied
-            statusModifier += status.modifier;
-        } else if (status.isTemporary && status.clicked && status.modifier) {
-            // Temporary tags only applied if clicked
-            statusModifier += status.modifier;
-        } else if (status.positive && status.tier) {
-            // Legacy format
-            statusModifier += status.tier;
-        } else if (!status.positive && status.tier) {
-            // Legacy negative format
-            statusModifier -= status.tier;
+    const modifier = statusPower();
+    if (modifier) {
+        power += modifier;
+        breakdown.push('Statuses ' + (modifier > 0 ? '+' : '') + modifier);
+    }
+    for (const tag of characterData.storyTags) {
+        if ((tag.isOngoing || (tag.isTemporary && tag.clicked)) && tag.modifier) {
+            power += Number(tag.modifier);
+            breakdown.push(tag.name + ' ' + tag.modifier);
         }
-    });
-
-    // Story tags - same logic
-    characterData.storyTags.forEach(tag => {
-        if (tag.isOngoing && tag.modifier) {
-            statusModifier += tag.modifier;
-        } else if (tag.isTemporary && tag.clicked && tag.modifier) {
-            statusModifier += tag.modifier;
-        }
-    });
-
-    if (statusModifier !== 0) {
-        power += statusModifier;
-        breakdown.push(`MC Tags: ${statusModifier > 0 ? '+' : ''}${statusModifier}`);
+    }
+    if (characterData.pendingJuice) {
+        power += characterData.pendingJuice;
+        breakdown.push('Juice +' + characterData.pendingJuice);
     }
 
     // Add active combo power if a combo is being used
@@ -1739,11 +1790,13 @@ function resetDiceRoll() {
 
     // Clear unused juice
     characterData.juice = 0;
+    characterData.pendingJuice = 0;
     updateJuiceDisplay();
 
     // Reset UI
     document.querySelectorAll('.move-icon.selected').forEach(el => {
         el.classList.remove('selected');
+        el.setAttribute('aria-pressed', 'false');
     });
 
     document.getElementById('selectedMoveDisplay').textContent = 'No move selected';
@@ -1756,24 +1809,18 @@ function resetDiceRoll() {
     saveToCloud();
 }
 
-function autoIncreaseGrowth() {
-    // Find which theme's weakness was used
-    const weaknessTag = characterData.clickedTags.find(t => t.includes('weakness'));
-    if (weaknessTag) {
-        const themeIndex = parseInt(weaknessTag.match(/theme(\d+)/)[1]);
-        const theme = characterData.themes[themeIndex];
-
-        theme.growth = Math.min(theme.growth + 1, 3);
-
-        const card = document.querySelectorAll('.theme-card')[themeIndex];
-        updateTrackDisplay(card, themeIndex);
-
-        if (theme.growth === 3) {
-            checkGrowthCompletion(themeIndex);
-        }
-
-        alert(`📈 Auto-Growth! ${theme.name || 'Theme'} gained +1 Growth (Weakness + Miss)`);
-        saveToCloud();
+function markWeaknessGrowth() {
+    const cards = document.querySelectorAll('.theme-card');
+    for (const key of new Set(characterData.clickedTags)) {
+        const match = /^theme(\d+)-weakness$/.exec(key);
+        if (!match) continue;
+        const index = Number(match[1]);
+        const theme = characterData.themes[index];
+        if (!theme || theme.burntWeakness) continue;
+        theme.growth++;
+        if (theme.growth >= 3) checkGrowthCompletion(index);
+        updateTrackDisplay(cards[index], index);
+        showNotification('Weakness used · +1 Growth on ' + (theme.name || 'theme ' + (index + 1)));
     }
 }
 
@@ -1804,9 +1851,9 @@ function setupJuiceTracker() {
     spendJuiceBtn.addEventListener('click', () => {
         if (characterData.juice > 0) {
             const spend = Math.min(characterData.juice, 3);
-            const currentPower = parseInt(document.getElementById('totalPower').value);
-            document.getElementById('totalPower').value = currentPower + spend;
+            characterData.pendingJuice += spend;
             characterData.juice -= spend;
+            updatePowerDisplay();
             updateJuiceDisplay();
             showNotification(`Spent ${spend} Juice for +${spend} Power!`);
             saveToCloud();
@@ -1850,7 +1897,7 @@ function setupCombos() {
         const allPowerTags = [];
         characterData.themes.forEach((theme, themeIndex) => {
             theme.powerTags.forEach((tag, tagIndex) => {
-                if (tag.trim() !== '') {
+                if (tag.trim() && tagIndex < theme.unlockedTags && !theme.burntPowerTags[tagIndex]) {
                     allPowerTags.push({
                         name: tag,
                         themeIndex: themeIndex,
@@ -1992,7 +2039,10 @@ function setupCombos() {
     });
 
     // Expose tag population function for external use
-    refreshComboAvailableTags = populateAvailableTags;
+    refreshComboAvailableTags = () => {
+        clearComboForm();
+        populateAvailableTags();
+    };
 
     // Initialize
     populateAvailableTags();
@@ -2018,17 +2068,17 @@ function updateCombosDisplay() {
 
         comboCard.innerHTML = `
             <div class="combo-header">
-                <h4 class="combo-name">${combo.name}</h4>
+                <h4 class="combo-name">${escapeHtml(combo.name)}</h4>
                 <button class="combo-remove-btn" data-combo-id="${combo.id}">×</button>
             </div>
             ${combo.power && combo.coreMove ? `
             <div class="combo-metadata">
                 <span class="combo-power">Power: ${combo.power}</span>
-                <span class="combo-core-move">${combo.coreMove}</span>
+                <span class="combo-core-move">${escapeHtml(combo.coreMove)}</span>
             </div>
             ` : ''}
             <div class="combo-tags">
-                ${tagNames.map(tag => `<span class="combo-tag-pill">${tag}</span>`).join('')}
+                ${tagNames.map(tag => `<span class="combo-tag-pill">${escapeHtml(tag)}</span>`).join('')}
             </div>
             <button class="combo-use-btn" data-combo-id="${combo.id}">
                 Use Combo
@@ -2101,6 +2151,7 @@ function updateCombosDisplay() {
                     // Update UI to show selected move
                     document.querySelectorAll('.move-icon').forEach(icon => {
                         icon.classList.remove('selected');
+                        icon.setAttribute('aria-pressed', String(icon.dataset.move === characterData.selectedMove));
                         if (icon.dataset.move === characterData.selectedMove) {
                             icon.classList.add('selected');
                         }
@@ -2176,63 +2227,30 @@ function parseTagFromMC(tagString) {
  */
 function handleMCTagUpdate(event) {
     const { statusTags, storyTags } = event.detail;
-
-    console.log('📥 Received tag update from MC:', { statusTags, storyTags });
-
-    // Process status tags
-    if (statusTags && Array.isArray(statusTags)) {
-        characterData.currentStatuses = statusTags.map(tag => {
-            if (typeof tag === 'string') {
-                const parsed = parseTagFromMC(tag);
-                console.log('  Parsed status tag:', parsed);
-                return {
-                    name: parsed.name,
-                    modifier: parsed.modifier,
-                    isTemporary: parsed.isTemporary,
-                    isOngoing: parsed.isOngoing,
-                    clicked: false // Track if temporary tag has been clicked
-                };
-            }
-            return tag; // Already an object
-        });
-        console.log('  Updated currentStatuses:', characterData.currentStatuses);
+    // MC entries are an authoritative snapshot. Keep local items, including
+    // their selected state, even when Firebase omits empty arrays.
+    function merge(existing, incoming, status) {
+        const local = existing.filter(item => !item.mcCreated);
+        for (const tag of Array.isArray(incoming) ? incoming : []) {
+            if (!tag || tag.playerCreated) continue;
+            const parsed = typeof tag === 'string'
+                ? (status ? parseTagFromMC(tag) : { name: tag, modifier: 0, isOngoing: true })
+                : tag;
+            if (!parsed.name) continue;
+            local.push({ ...parsed, mcCreated: true, clicked: false });
+        }
+        return local;
     }
-
-    // Process story tags
-    if (storyTags && Array.isArray(storyTags)) {
-        characterData.storyTags = storyTags.map(tag => {
-            if (typeof tag === 'string') {
-                const parsed = parseTagFromMC(tag);
-                console.log('  Parsed story tag:', parsed);
-                return {
-                    name: parsed.name,
-                    modifier: parsed.modifier,
-                    isTemporary: parsed.isTemporary,
-                    isOngoing: parsed.isOngoing,
-                    clicked: false
-                };
-            }
-            return tag;
-        });
-        console.log('  Updated storyTags:', characterData.storyTags);
-    }
-
-    // Update displays
+    const statuses = merge(characterData.currentStatuses, statusTags, true);
+    const stories = merge(characterData.storyTags, storyTags, false);
+    const before = JSON.stringify([characterData.currentStatuses, characterData.storyTags]);
+    if (JSON.stringify([statuses, stories]) === before) return;
+    characterData.currentStatuses = statuses;
+    characterData.storyTags = stories;
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
     updatePowerDisplay();
-
-    // Show notification to user
-    const tagCount = (statusTags?.length || 0) + (storyTags?.length || 0);
-    if (tagCount > 0) {
-        showNotification(`📥 Received ${tagCount} tag(s) from MC`);
-    }
-
-    // Highlight Resist move icon if new status tags were received
-    if (statusTags && statusTags.length > 0) {
-        highlightResistMove();
-    }
-
+    if (statusTags?.length) highlightResistMove();
     saveToCloud();
 }
 
@@ -2310,7 +2328,8 @@ function updateStatusTagsDisplay() {
     const storyTags = [];
 
     characterData.currentStatuses.forEach(status => {
-        const category = categorizeStatus(status.name);
+        const category = status.modifier > 0 ? 'positive'
+            : status.modifier < 0 ? 'negative' : categorizeStatus(status.name);
         if (category === 'positive') {
             positiveStatuses.push(status);
         } else if (category === 'negative') {
@@ -2476,19 +2495,20 @@ function updateStoryTagsDisplay() {
 // PORTRAIT TOGGLE
 // ================================
 
+const placeholderPortrait = document.getElementById('characterPortrait').src;
+
 function setupPortraitToggle() {
     const toggleBtn = document.getElementById('portraitToggle');
     const portrait = document.getElementById('characterPortrait');
-    const placeholderSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Crect fill='%232a2a2a' width='400' height='400'/%3E%3Ctext fill='%23666' font-family='Arial' font-size='20' x='50%25' y='50%25' text-anchor='middle' dominant-baseline='middle'%3ENo Portrait%3C/text%3E%3C/svg%3E";
 
     toggleBtn.addEventListener('click', () => {
         if (characterData.currentPortraitMode === 'civilian') {
             characterData.currentPortraitMode = 'qfactor';
-            portrait.src = characterData.qfactorPortrait || placeholderSvg;
+            portrait.src = characterData.qfactorPortrait || placeholderPortrait;
             toggleBtn.textContent = '📸 Show Civilian';
         } else {
             characterData.currentPortraitMode = 'civilian';
-            portrait.src = characterData.civilianPortrait || placeholderSvg;
+            portrait.src = characterData.civilianPortrait || placeholderPortrait;
             toggleBtn.textContent = '📸 Show Q-Factor';
         }
         saveToCloud();
@@ -2505,6 +2525,7 @@ function setupColorPicker() {
     colorInput.addEventListener('input', () => {
         characterData.themeColor = colorInput.value;
         applyThemeColor(colorInput.value);
+        document.getElementById('themeHex').value = colorInput.value.toUpperCase();
         saveToCloud();
     });
 
@@ -2540,7 +2561,100 @@ function hexToRgb(hex) {
 // CHARACTER INFO
 // ================================
 
+const detailFields = {
+    houseName: 'houseAffiliation', houseAttack: 'houseBasicAttack', sheetNotes: 'notes',
+    civilianUrl: 'civilianPortrait', qfactorUrl: 'qfactorPortrait'
+};
+
+function renderSignature() {
+    const select = document.getElementById('signatureChoice');
+    const themes = characterData.themes;
+    if (themes[characterData.signatureThemeIndex]?.type !== 'rainbow') {
+        characterData.signatureThemeIndex = themes.findIndex(theme => theme.type === 'rainbow');
+    }
+    select.innerHTML = '';
+    const cards = document.querySelectorAll('.theme-card');
+    themes.forEach((theme, index) => {
+        const signature = index === characterData.signatureThemeIndex;
+        cards[index].classList.toggle('signature-theme', signature);
+        cards[index].querySelector('.theme-category').placeholder = signature
+            ? 'Signature · Theme category' : 'Theme category (optional)';
+        if (theme.type !== 'rainbow') return;
+        const option = document.createElement('option');
+        option.value = String(index);
+        option.textContent = (index + 1) + ' · ' + (theme.name || 'Rainbow');
+        select.appendChild(option);
+    });
+    select.value = String(characterData.signatureThemeIndex);
+    select.disabled = characterData.signatureThemeIndex < 0 || characterData.characterLocked;
+}
+
+function showIdentity() {
+    document.getElementById('houseNameDisplay').textContent = characterData.houseAffiliation || 'Unaffiliated';
+    document.getElementById('themeHex').value = characterData.themeColor.toUpperCase();
+    for (const [id, key] of Object.entries(detailFields)) {
+        const value = characterData[key];
+        document.getElementById(id).value = typeof value === 'string' ? value : '';
+    }
+    renderSignature();
+}
+
+function escapeHtml(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function setupCharacterInfo() {
+    for (const [id, key] of Object.entries(detailFields)) {
+        const input = document.getElementById(id);
+        input.addEventListener('input', () => {
+            characterData[key] = input.value;
+            if (key === 'houseAffiliation') {
+                document.getElementById('houseNameDisplay').textContent = input.value || 'Unaffiliated';
+            }
+            saveToCloud();
+        });
+        if (key.endsWith('Portrait')) input.addEventListener('change', () => {
+            if (key === characterData.currentPortraitMode + 'Portrait') {
+                document.getElementById('characterPortrait').src = input.value || placeholderPortrait;
+            }
+        });
+    }
+    document.getElementById('signatureChoice').addEventListener('change', event => {
+        characterData.signatureThemeIndex = Number(event.target.value);
+        renderSignature();
+        saveToCloud();
+    });
+    document.getElementById('themeHex').addEventListener('change', event => {
+        const hex = event.target.value.trim().replace(/^#/, '');
+        if (/^[a-f0-9]{6}$/i.test(hex)) {
+            characterData.themeColor = '#' + hex.toUpperCase();
+            document.getElementById('themeColor').value = characterData.themeColor;
+            applyThemeColor(characterData.themeColor);
+            saveToCloud();
+        } else {
+            showNotification('Use six hex digits, for example #4A7C7E.');
+        }
+        event.target.value = characterData.themeColor;
+    });
+    document.getElementById('useHouseAttack').addEventListener('click', () => {
+        const index = characterData.signatureThemeIndex;
+        const theme = characterData.themes[index];
+        const attack = characterData.houseBasicAttack.trim();
+        if (!attack || !theme) return showNotification('Enter an attack and choose a Rainbow theme.');
+        if (theme.locked) return showNotification('The Signature theme is locked.');
+        const existing = theme.powerTags.indexOf(attack);
+        let slot = existing >= 0 ? existing : theme.powerTags.findIndex((tag, i) => i >= 3 && !tag);
+        if (slot < 0) slot = theme.powerTags.length;
+        while (theme.unlockedTags <= slot) addPowerSlot(index);
+        const input = document.querySelectorAll('.theme-card')[index].querySelectorAll('.tag-input')[slot];
+        theme.powerTags[slot] = attack;
+        input.value = attack;
+        refreshComboAvailableTags?.();
+        saveToCloud();
+        showNotification('House attack ready in Signature slot ' + (slot + 1));
+    });
+    showIdentity();
     const nameInput = document.getElementById('characterName');
     const pronounsInput = document.getElementById('characterPronouns');
 
@@ -2548,6 +2662,7 @@ function setupCharacterInfo() {
         characterData.name = nameInput.value;
         // Store character name in localStorage for MC broadcast matching
         localStorage.setItem('currentCharacterName', nameInput.value);
+        applyMcState();
         saveToCloud();
     });
 
@@ -2561,7 +2676,156 @@ function setupCharacterInfo() {
 // JSON EXPORT/IMPORT
 // ================================
 
+// Normalize both the original rainbowThemes/realnessThemes files and
+// the current four-theme format before changing the active sheet.
+function readCharacter(source) {
+    const raw = JSON.parse(source);
+    const defaults = JSON.parse(emptySheet);
+    if (!raw || typeof raw.name !== 'string') throw new Error('Expected a character name.');
+    let themes = raw.themes;
+    if (!themes && Array.isArray(raw.rainbowThemes) && Array.isArray(raw.realnessThemes)) {
+        themes = [
+            ...raw.rainbowThemes.map(t => ({ ...t, themeCategory: t.type, type: 'rainbow' })),
+            ...raw.realnessThemes.map(t => ({ ...t, themeCategory: t.type, type: 'anchor' }))
+        ];
+    }
+    if (!Array.isArray(themes) || themes.length !== 4) throw new Error('Expected four themes.');
+    const sheet = { ...defaults, ...raw };
+    if (Object.prototype.hasOwnProperty.call(raw, '__proto__')) throw new Error('Invalid character fields.');
+    if (typeof raw.characterId !== 'string' || !raw.characterId.trim()) sheet.characterId = newCharacterId();
+    delete sheet.rainbowThemes;
+    delete sheet.realnessThemes;
+    sheet.civilianPortrait = raw.civilianPortrait || raw.streetwearPortrait || '';
+    if (!/^#[0-9a-f]{6}$/i.test(sheet.themeColor)) sheet.themeColor = defaults.themeColor;
+    for (const field of ['juice', 'clues', 'pendingJuice']) {
+        if (!Number.isFinite(sheet[field]) || sheet[field] < 0) sheet[field] = 0;
+    }
+    sheet.themes = themes.map((t, index) => {
+        if (!t || Object.prototype.hasOwnProperty.call(t, '__proto__') || !Array.isArray(t.powerTags) || t.powerTags.some(tag => typeof tag !== 'string')) {
+            throw new Error('Check power tags in theme ' + (index + 1));
+        }
+        const family = String(t.type || '').toLowerCase();
+        const type = family === 'realness' ? 'anchor' : family;
+        if (!['rainbow', 'anchor'].includes(type)) throw new Error('Invalid theme type.');
+        const theme = { ...createEmptyTheme(type), ...t, type };
+        theme.quote = t.quote ?? t.runway ?? t.anchor ?? t.identity ?? '';
+        theme.release = t.release ?? t.crack ?? 0;
+        theme.powerTags = [...t.powerTags];
+        if (!Number.isInteger(t.unlockedTags)) {
+            theme.unlockedTags = Math.max(3, t.powerTags.reduce((count, tag, i) => tag ? i + 1 : count, 0));
+        }
+        while (theme.powerTags.length < 6) theme.powerTags.push('');
+        theme.unlockedTags = Math.max(0, Math.min(theme.unlockedTags, theme.powerTags.length));
+        theme.burntPowerTags = theme.powerTags.map((_, i) => !!t.burntPowerTags?.[i]);
+        theme.locked = t.locked ?? !!raw.characterLocked;
+        return theme;
+    });
+    for (const field of ['currentStatuses', 'storyTags', 'burntTags', 'tagCombos']) {
+        if (!Array.isArray(sheet[field]) || sheet[field].some(t => !t)) {
+            throw new Error('Invalid ' + field);
+        }
+    }
+    sheet.currentStatuses = sheet.currentStatuses.map(item =>
+        typeof item === 'string' ? parseTagFromMC(item) : item);
+    sheet.storyTags = sheet.storyTags.map(item =>
+        typeof item === 'string' ? { name: item, isOngoing: true } : item);
+    if ([...sheet.currentStatuses, ...sheet.storyTags].some(tag => typeof tag.name !== 'string')) {
+        throw new Error('Invalid status or story tag.');
+    }
+    sheet.tagCombos.forEach((combo, index) => {
+        if (!Array.isArray(combo.tags) || combo.tags.some(tag => !tag)) throw new Error('Invalid combo.');
+        if (typeof combo.tags[0] === 'object' && (combo.tags.length !== 2 ||
+            combo.tags.some(tag => !sheet.themes[tag.themeIndex]?.powerTags?.[tag.tagIndex]))) {
+            throw new Error('Check the two tags in combo ' + (index + 1));
+        }
+        if (!Number.isSafeInteger(combo.id)) combo.id = index + 1;
+    });
+    if (sheet.burntTags.some(tag => !sheet.themes[tag.themeIndex])) throw new Error('Invalid burnt tag.');
+    // Loading an export must never publish the old roll as a new action.
+    sheet.lastRoll = null;
+    sheet.lastRollResult = null;
+    sheet.selectedMove = null;
+    sheet.clickedTags = [];
+    sheet.usedWeakness = false;
+    sheet.activeCombo = null;
+    sheet.downtimeUnlocked = false;
+    return sheet;
+}
+
+function replaceSheet(sheet) {
+    // Theme editor handlers are bound to these four objects. Keep their
+    // identities across loads so the next edit actually reaches the export.
+    const bound = characterData.themes;
+    bound.forEach((theme, i) => {
+        Object.keys(theme).forEach(key => delete theme[key]);
+        Object.assign(theme, sheet.themes[i]);
+    });
+    Object.keys(characterData).forEach(key => delete characterData[key]);
+    Object.assign(characterData, sheet, { themes: bound });
+    loadCharacterToUI();
+    applyMcState();
+}
+
+function openSheet(text) {
+    const imported = readCharacter(text);
+    const previous = JSON.parse(JSON.stringify(characterData));
+    try {
+        replaceSheet(imported);
+    } catch (error) {
+        replaceSheet(previous);
+        throw error;
+    }
+    clearTimeout(saveTimeout);
+}
+
+function setupDeviceSheets() {
+    const key = 'queerz-player-sheets-v1';
+    const select = document.getElementById('deviceSheets');
+    const open = document.getElementById('openDevice');
+    const read = () => JSON.parse(localStorage.getItem(key) || '[]');
+    function refresh() {
+        const sheets = read();
+        select.innerHTML = '';
+        for (const sheet of sheets) {
+            const option = document.createElement('option');
+            option.value = sheet.characterId;
+            option.textContent = sheet.name + ' · ' + sheet.characterId.slice(-4);
+            select.appendChild(option);
+        }
+        open.disabled = !sheets.length;
+    }
+    document.getElementById('saveDevice').addEventListener('click', () => {
+        if (!characterData.name.trim()) return showNotification('Add a character name first.');
+        try {
+            const others = read().filter(sheet => sheet.characterId !== characterData.characterId);
+            localStorage.setItem(key, JSON.stringify([characterData, ...others]));
+            refresh();
+            showNotification('Saved in this browser.');
+        } catch (error) {
+            alert('Could not save in this browser. Export JSON to keep your changes.');
+        }
+    });
+    open.addEventListener('click', () => {
+        if (!confirm('Open this character? Save or export any changes you want to keep first.')) return;
+        try {
+            const selected = read().find(sheet => sheet.characterId === select.value);
+            openSheet(JSON.stringify(selected));
+            showNotification('Character opened.');
+        } catch (error) {
+            alert('Could not open this character. ' + error.message);
+        }
+    });
+    try { refresh(); } catch (error) { open.disabled = true; }
+}
+
 function setupFileHandling() {
+    setupDeviceSheets();
+    document.getElementById('newCharacterBtn').addEventListener('click', () => {
+        if (!confirm('Start a blank character? Export any changes you want to keep first.')) return;
+        replaceSheet(readCharacter(emptySheet));
+        clearTimeout(saveTimeout);
+        document.getElementById('characterName').focus();
+    });
     const uploadInput = document.getElementById('characterUpload');
     const exportBtn = document.getElementById('exportBtn');
 
@@ -2571,19 +2835,8 @@ function setupFileHandling() {
             const reader = new FileReader();
             reader.onload = (event) => {
                 try {
-                    const imported = JSON.parse(event.target.result);
-                    // IMPORTANT: Use Object.assign to maintain window.characterData reference
-                    // Don't reassign characterData = imported (breaks window reference!)
-                    Object.keys(characterData).forEach(key => delete characterData[key]);
-                    Object.assign(characterData, imported);
-                    // Ensure window reference is updated
-                    window.characterData = characterData;
-                    // IMMEDIATELY store name in localStorage for MC broadcast matching
-                    if (characterData.name) {
-                        localStorage.setItem('currentCharacterName', characterData.name);
-                        console.log('📛 Stored character name in localStorage:', characterData.name);
-                    }
-                    loadCharacterToUI();
+                    openSheet(event.target.result);
+                    uploadInput.value = '';
                     alert('✅ Character loaded successfully!');
                 } catch (error) {
                     alert('❌ Error loading character file: ' + error.message);
@@ -2609,6 +2862,7 @@ function setupFileHandling() {
 }
 
 function loadCharacterToUI() {
+    showIdentity();
     // Character info
     document.getElementById('characterName').value = characterData.name;
     document.getElementById('characterPronouns').value = characterData.pronouns;
@@ -2622,11 +2876,10 @@ function loadCharacterToUI() {
 
     // Portrait
     const portrait = document.getElementById('characterPortrait');
-    const placeholderSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Crect fill='%232a2a2a' width='400' height='400'/%3E%3Ctext fill='%23666' font-family='Arial' font-size='20' x='50%25' y='50%25' text-anchor='middle' dominant-baseline='middle'%3ENo Portrait%3C/text%3E%3C/svg%3E";
     if (characterData.currentPortraitMode === 'civilian') {
-        portrait.src = characterData.civilianPortrait || placeholderSvg;
+        portrait.src = characterData.civilianPortrait || placeholderPortrait;
     } else {
-        portrait.src = characterData.qfactorPortrait || placeholderSvg;
+        portrait.src = characterData.qfactorPortrait || placeholderPortrait;
     }
 
     // Juice
@@ -2643,9 +2896,11 @@ function loadCharacterToUI() {
 
         card.querySelector('.theme-type-selector').value = theme.type;
         card.querySelector('.theme-name-input').value = theme.name;
+        card.querySelector('.theme-category').value = theme.themeCategory || '';
         card.querySelector('.runway-quote-input').value = theme.quote;
 
         // Power tags
+        setupPowerTags(card, index);
         const tagInputs = card.querySelectorAll('.tag-input');
         tagInputs.forEach((input, i) => {
             input.value = theme.powerTags[i] || '';
@@ -2658,16 +2913,21 @@ function loadCharacterToUI() {
         updateTrackDisplay(card, index);
 
         // Apply locked status if theme is locked
-        if (theme.locked) {
-            lockThemeFields(index);
-        }
+        if (theme.locked) lockThemeFields(index);
+        else unlockThemeFields(index);
+        card.querySelector('.weakness-input').classList.toggle('burnt', !!theme.burntWeakness);
     });
 
-    // Hide lock button if character is locked
-    if (characterData.characterLocked) {
-        const lockBtn = document.getElementById('lockCharacterBtn');
-        if (lockBtn) lockBtn.style.display = 'none';
-    }
+    document.getElementById('lockCharacterBtn').style.display = characterData.characterLocked ? 'none' : '';
+    document.getElementById('rollResult').textContent = '';
+    document.getElementById('selectedMoveDisplay').textContent = 'No move selected';
+    document.querySelectorAll('.move-icon').forEach(icon => {
+        icon.classList.remove('selected');
+        icon.setAttribute('aria-pressed', 'false');
+    });
+    document.querySelectorAll('.applied').forEach(tag => tag.classList.remove('applied'));
+    updateAllThemes();
+    updatePowerDisplay();
 
     // Combos
     updateCombosDisplay();
@@ -2690,24 +2950,16 @@ let saveTimeout = null;
 function saveToCloud() {
     clearTimeout(saveTimeout);
     saveTimeout = setTimeout(() => {
-        // Check if cloud save is disabled
-        const disableCloudSave = localStorage.getItem('disableCloudSave') === 'true';
-
-        if (!disableCloudSave) {
-            // Only save to cloud if not disabled
+        if (!characterData.name.trim()) return;
+        if (localStorage.getItem('disableCloudSave') === 'false') {
             saveCharacterToCloud(characterData);
-        } else {
-            console.log('☁️ Cloud save disabled - skipping save to Firebase');
         }
-
-        // Always broadcast to MC (separate from cloud save)
         broadcastToMc();
     }, 1000);
 }
 
 function broadcastToMc() {
-    console.log('📤 Preparing broadcast to MC...');
-    broadcastPlayerToMc(characterData);
+    return broadcastPlayerToMc(characterData);
 }
 
 /**
@@ -2993,8 +3245,8 @@ function updateCreatedItemsList() {
         itemDiv.className = 'created-item';
         itemDiv.innerHTML = `
             <div>
-                <span class="created-item-name">${item.name}</span>
-                <span class="created-item-type"> - ${item.type} (${item.duration})</span>
+                <span class="created-item-name">${escapeHtml(item.name)}</span>
+                <span class="created-item-type"> - ${escapeHtml(item.type)} (${escapeHtml(item.duration)})</span>
             </div>
         `;
         list.appendChild(itemDiv);
@@ -3122,12 +3374,12 @@ function openSlayUpgradesModal(numUpgrades, power) {
     countText.textContent = `Choose ${numUpgrades} upgrade${numUpgrades > 1 ? 's' : ''} (can pick same twice)`;
 
     // Reset all checkboxes
-    document.querySelectorAll('.upgrade-checkbox').forEach(cb => {
+    modal.querySelectorAll('input.upgrade-checkbox').forEach(cb => {
         cb.checked = false;
     });
 
     // Setup checkbox listeners
-    document.querySelectorAll('.upgrade-checkbox').forEach(checkbox => {
+    modal.querySelectorAll('input.upgrade-checkbox').forEach(checkbox => {
         checkbox.addEventListener('change', handleSlayUpgradeSelection);
     });
 
@@ -3227,9 +3479,17 @@ function setupMiscUI() {
     // Send to MC button
     const sendToMcBtn = document.getElementById('sendToMcBtn');
     if (sendToMcBtn) {
-        sendToMcBtn.addEventListener('click', () => {
-            broadcastToMc();
-            showNotification('📤 Character sent to MC!');
+        sendToMcBtn.addEventListener('click', async () => {
+            if (!characterData.name.trim()) return showNotification('Add a character name first.');
+            sendToMcBtn.disabled = true;
+            sendToMcBtn.textContent = 'Sending…';
+            try {
+                const sent = await broadcastToMc();
+                showNotification(sent ? '📤 Character sent to MC!' : 'Could not send. Check your connection and try again.');
+            } finally {
+                sendToMcBtn.disabled = false;
+                sendToMcBtn.textContent = '📤 Send to MC';
+            }
         });
     }
 
@@ -3300,25 +3560,29 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('currentCharacterName', characterData.name);
     }
 
-    // Setup disable cloud save checkbox
-    const disableCloudSaveCheckbox = document.getElementById('disableCloudSave');
-    if (disableCloudSaveCheckbox) {
-        // Load saved preference
-        const savedPreference = localStorage.getItem('disableCloudSave') === 'true';
-        disableCloudSaveCheckbox.checked = savedPreference;
-
-        // Listen for changes
-        disableCloudSaveCheckbox.addEventListener('change', (e) => {
-            localStorage.setItem('disableCloudSave', e.target.checked);
-            if (e.target.checked) {
-                console.log('☁️ Cloud save disabled - will only broadcast to MC');
-                showNotification('☁️ Cloud save disabled. Will still broadcast to MC.');
-            } else {
-                console.log('☁️ Cloud save enabled');
-                showNotification('☁️ Cloud save enabled');
-            }
-        });
+    const checkbox = document.getElementById('disableCloudSave');
+    const button = document.getElementById('cloudSyncToggle');
+    function displayPreference(disabled) {
+        checkbox.checked = disabled;
+        button.textContent = disabled ? '☁️ Cloud: OFF' : '☁️ Cloud: ON';
+        button.classList.toggle('cloud-disabled', disabled);
+        button.classList.toggle('cloud-enabled', !disabled);
+        button.setAttribute('aria-pressed', String(!disabled));
+        if (disabled) document.getElementById('cloudBadge').textContent = '☁️';
     }
+    function changePreference(disabled) {
+        localStorage.setItem('disableCloudSave', String(disabled));
+        displayPreference(disabled);
+        showNotification(disabled ? 'Cloud save off. MC sharing stays on.' : 'Cloud save on.');
+        if (!disabled) saveToCloud();
+    }
+    displayPreference(localStorage.getItem('disableCloudSave') !== 'false');
+    checkbox.addEventListener('change', () => changePreference(checkbox.checked));
+    button.addEventListener('click', () => changePreference(!checkbox.checked));
+    window.addEventListener('firebaseAuthReady', () => {
+        if (characterData.name.trim()) saveToCloud();
+    });
+    applyMcState();
 
     console.log('✅ Player Companion ready!');
 });
