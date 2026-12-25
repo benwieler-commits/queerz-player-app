@@ -1,8 +1,16 @@
 # QUEERZ! Player Companion App v2
 
-## 🌈 Complete Redesign with Flexible Theme System
+## 2.1.0 development build
 
-This is the **brand new Player App** designed to accompany the [MC App](https://github.com/benwieler-commits/queerz-mc-app). It features a completely flexible theme system, enhanced tag mechanics, and comprehensive game rules implementation.
+Start with **New character** or upload a previously exported sheet. The bundled characters are examples. Enter any name, pronouns, theme names, categories, motivations, power tags and weaknesses. **Character details & portraits** includes an optional house, attack, Signature choice, notes and portrait URLs. The colour field accepts six hex digits.
+
+The folio uses the Creator Guide's four themes. Standard characters have at least one Rainbow theme and one Realness theme, with a Rainbow theme as their Signature. The app leaves the mix up to the table. Legacy Realness themes map to the existing Anchor controls. Use **Add power tag** to expand an unlocked theme. **Add attack to Signature tags** fills the fourth slot when free and preserves existing tags. Extra power tags in an uploaded character stay editable when unlocked.
+
+**Characters on this device** saves distinct copies by sheet ID. Select a saved name and suffix to reopen that sheet. Save changes before switching. Export JSON for a portable backup.
+
+**Cloud** controls the full sheet backup and defaults off unless you previously enabled it. When connected, edits to a named character still share its summary and rolls with the MC. Notes stay out of this summary. Use one active character per Firebase player at a time. This version still uses a shared table.
+
+For an isolated rehearsal, run the [paired browser tests](https://github.com/benwieler-commits/queerz-mc-app/tree/dev/2.1.0-multiplayer/tests) from the matching MC branch. Opening the production app directly uses its configured Firebase project.
 
 ---
 
@@ -15,10 +23,9 @@ This is the **brand new Player App** designed to accompany the [MC App](https://
 - Switch theme types on-the-fly with dropdown selectors
 
 ### 2. **Tag Unlocking System**
-- **6 Total Tags**: Each theme has 6 power tags (3 active + 3 greyed out)
+- Each new theme starts with six power tag slots, three of them unlocked.
 - **Growth Progression**: Fill 3 Growth boxes → unlock 1 greyed-out tag
-- **Repeat Until Complete**: Keep unlocking tags until all 6 are available
-- **Enhanced Themes**: Once all 6 unlocked, next Growth completion lets you create a new enhanced theme
+- A filled Growth track can extend the list beyond the six initial slots.
 
 ### 3. **Theme Fading Mechanics**
 
@@ -31,7 +38,7 @@ This is the **brand new Player App** designed to accompany the [MC App](https://
 - When all 3 filled → theme **fades** and must be replaced with a **Rainbow theme**
 
 ### 4. **Tag Burning & Recovery**
-- **Flame Icon** (🔥): Click to burn any power tag or weakness
+- Burn one available tag for a fixed hit of 7. Status modifiers adjust the effect Power of 3.
 - **Burnt tags cannot be used** until the MC prompts recovery
 - **"Recover All Burnt Tags"** button restores all burnt tags during Downtime
 
@@ -41,16 +48,19 @@ This is the **brand new Player App** designed to accompany the [MC App](https://
 - Visual feedback with highlighted selection
 
 ### 6. **Juice System**
+
+The existing house rules award Juice on ordinary hits and allow a spend for Power. Strike a Pose uses its own Power-based award with a minimum of two on 10+.
+
 - **Generate Juice on rolls**:
   - **7-9**: +1 Juice
   - **10+**: +3 Juice
 - **Spend Juice**:
   - Spend up to 3 Juice to increase Power (+1 per Juice)
-  - Spend exactly 3 Juice to activate a Combo
+  - New combos burn two eligible power tags.
 - **Reset clears unused Juice**
 
 ### 7. **Auto-Growth on Weakness**
-- If you use a **Weakness tag** AND roll **6-** → automatically gain +1 Growth on that theme
+- Each weakness invoked on a regular roll marks Growth on its own theme, including on a hit.
 - Helps balance risk/reward of using weaknesses
 
 ### 8. **Color Customization**
@@ -60,7 +70,7 @@ This is the **brand new Player App** designed to accompany the [MC App](https://
 
 ### 9. **Portrait Toggle**
 - Switch between **Civilian** and **Q-Factor** portrait modes
-- Both portraits broadcast to MC
+- The MC receives the active portrait
 
 ### 10. **MC-Managed Tags**
 - **Status Tags** and **Story Tags** are assigned by the MC
@@ -73,7 +83,7 @@ This is the **brand new Player App** designed to accompany the [MC App](https://
 
 ### Power Calculation
 1. **Click Power Tags** → Each adds +1 Power (once per roll)
-2. **Status Tags** automatically modify power (positive = add, negative = subtract)
+2. Use the strongest helpful and strongest impeding **status**. Click a temporary status to include it.
 3. **Spend Juice** to boost power (up to +3)
 4. **Total Power** displayed before rolling
 
@@ -81,13 +91,13 @@ This is the **brand new Player App** designed to accompany the [MC App](https://
 1. **Select Core Move** (required)
 2. **Click relevant tags** from your themes
 3. **Check total power** in dice roller
-4. **Roll 2d6 + 1 (base) + Power**
+4. **Roll 2d6 + Power**
 5. **Receive Juice** based on result (7-9 = 1, 10+ = 3)
 6. **Reset** when done (clears unused Juice and clicked tags)
 
 ### Tag Combos
-- Create custom combos with 2-3 tags
-- Cost: **3 Juice** to activate
+- Create custom combos with two eligible tags
+- Activating a combo burns those two tags
 - Stored in character data for reuse
 
 ### Growth & Fading
@@ -121,16 +131,15 @@ The player receives from the MC:
 
 ### Export Character (End of Session)
 1. Click **"💾 Export JSON"**
-2. Send the JSON file to your MC
-3. MC manually updates their records
+2. Keep the JSON file in a safe place. It includes your notes.
 
 ### Import Character (Start of Session)
-1. Receive updated JSON from MC
+1. Choose your exported character file
 2. Click **"📁 Upload JSON"**
 3. Character loads with all progress intact
 
 ### Auto-Save (Cloud)
-- Character auto-saves to Firebase every second (when cloud is ON)
+- The full sheet saves about one second after edits stop when Cloud is on.
 - Cloud sync indicator in header shows connection status
 
 ---
@@ -155,12 +164,12 @@ Based on the original `styles-player.css` design:
 ## 🚀 GETTING STARTED
 
 ### 1. Open the App
-Open `player-app-v2.html` in your browser
+Open the hosted Player Companion or start the local rehearsal from the MC project.
 
 ### 2. Set Up Your Character
 - Enter name and pronouns
 - Choose a theme color
-- Upload portrait images (optional)
+- Add portrait URLs (optional)
 
 ### 3. Configure Your Themes
 - Select Rainbow or Anchor for each of the 4 themes
@@ -177,16 +186,16 @@ Open `player-app-v2.html` in your browser
 
 ### 5. After Session
 - Export JSON
-- Send to MC for safekeeping
+- Keep an independent backup
 
 ---
 
 ## 📁 FILE STRUCTURE
 
 ```
-player-app-v2.html          # Main HTML structure
-player-app-v2.css           # Complete styling with Rainbow/Anchor themes
-player-app-v2.js            # Full game mechanics & Firebase integration
+index.html          # Main HTML structure
+styles.css           # Complete styling with Rainbow/Anchor themes
+app.js            # Full game mechanics & Firebase integration
 blank-character-v2.json     # Template for new characters
 firebase-config.js          # Firebase configuration (shared)
 ```
@@ -204,7 +213,7 @@ firebase-config.js          # Firebase configuration (shared)
 | Tag Burning | Basic | Flame icons with recovery system |
 | Core Move Selection | Optional | **Required** before rolling |
 | Juice System | Manual | Auto-generated on rolls |
-| Weakness Mechanics | None | Auto-Growth on 6- rolls |
+| Weakness Mechanics | None | Growth on invoked weaknesses |
 | Color Customization | Fixed | Hexcode picker |
 | Portrait Modes | Single | Civilian + Q-Factor toggle |
 
@@ -227,7 +236,7 @@ firebase-config.js          # Firebase configuration (shared)
 
 ### Firebase Not Connecting
 - Check cloud status badge in header
-- Click "☁️ Cloud: OFF" to toggle connection
+- Check Live sync separately from the Cloud backup control.
 - Refresh page if connection fails
 
 ### Theme Not Fading

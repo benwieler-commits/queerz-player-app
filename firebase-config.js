@@ -43,378 +43,144 @@ try {
 // AUTHENTICATION
 // ================================
 
-if (auth) {
-  signInAnonymously(auth)
-    .then(() => {
-      console.log('✅ Player authenticated anonymously');
-      updateSyncBadge(true);
-    })
-    .catch((error) => console.error('❌ Auth failed:', error));
+let unsubscribe;
+let connected = false;
+let liveSnapshot = null;
+let previousMusic = null;
+let signInError = false;
+let readError = false;
 
-  onAuthStateChanged(auth, (user) => {
-    if (user) {
-      window.currentUserId = user.uid;
-      console.log('✅ Player ID:', user.uid);
-      
-      // Dispatch auth ready event
-      window.dispatchEvent(new CustomEvent('firebaseAuthReady', {
-        detail: { userId: user.uid }
-      }));
-    } else {
-      window.currentUserId = null;
-    }
-  });
+function updateSyncBadge() {
+  const badge = document.getElementById('syncBadge');
+  if (!badge) return;
+  const live = !!window.currentUserId && connected && !readError;
+  badge.textContent = signInError ? 'Sign-in failed' : readError ? 'MC sync failed'
+    : !connected ? 'Offline' : live ? 'Live sync' : 'Signing in…';
+  badge.classList.toggle('online', live);
+  badge.classList.toggle('offline', !live);
 }
 
-// ================================
-// LISTEN FOR MC BROADCASTS
-// ================================
+function authFailed(error) {
+  signInError = true;
+  console.error('Player sign-in failed', error);
+  updateSyncBadge();
+}
 
-if (database) {
-  console.log('📡 Setting up MC broadcast listener...');
-  
-  const mcBroadcastRef = ref(database, 'mcBroadcast');
-  
-  onValue(mcBroadcastRef, (snapshot) => {
-    const data = snapshot.val();
-    
-    if (!data) {
-      console.log('📭 No MC broadcast data yet');
+if (auth) {
+  onValue(ref(database, '.info/connected'), snapshot => {
+    connected = snapshot.val() === true;
+    updateSyncBadge();
+  });
+  onAuthStateChanged(auth, user => {
+    unsubscribe?.();
+    unsubscribe = null;
+    window.currentUserId = user?.uid || null;
+    signInError = false;
+    updateSyncBadge();
+    if (!user) {
+      liveSnapshot = null;
+      signInAnonymously(auth).catch(authFailed);
       return;
     }
-    
-    console.log('📥 MC Broadcast received:', data);
-    
-    // Update MC Status
-    const mcStatus = document.getElementById('mcStatus');
-    if (mcStatus) {
-      mcStatus.textContent = 'Receiving MC data...';
-      mcStatus.style.color = '#00FF00';
-    }
-    
-    // ================================
-    // LOCATION UPDATE (environment OR location)
-    // ================================
-    const locationData = data.location || data.environment;
-    if (locationData && !data.tagsOnly) {  // Skip if tags-only update
-      const sceneInfo = document.getElementById('sceneInfo');
-      if (sceneInfo) {
-        sceneInfo.textContent = locationData.name || 'Unknown Location';
-        if (locationData.description) {
-          sceneInfo.textContent += ` - ${locationData.description}`;
-        }
-      }
-      
-      // Update scene image if available
-      const sceneImage = document.getElementById('sceneImage');
-      if (sceneImage && locationData.imageUrl) {
-        sceneImage.src = locationData.imageUrl;
-        sceneImage.style.display = 'block';
-        console.log('🖼️ Location image loaded:', locationData.imageUrl);
-      } else if (sceneImage) {
-        sceneImage.style.display = 'none';
-      }
-
-            // STOP MUSIC on location change (if no new music provided)
-      // Music should only continue if explicitly sent with location change
-      const audioPlayer = document.getElementById('musicPlayer');
-      if (audioPlayer && !data.music) {
-        audioPlayer.pause();
-        audioPlayer.src = '';
-        console.log('🎵 Music stopped due to location change');
-      }
-      
-      console.log('📍 Location updated:', locationData.name);
-    }
-    
-    // ================================
-    // NPC/SPOTLIGHT UPDATE
-    // ================================
-    if (data.npc && !data.tagsOnly) {  // Skip if tags-only update
-      const spotlightInfo = document.getElementById('spotlightInfo');
-      if (spotlightInfo) {
-        spotlightInfo.textContent = `NPC: ${data.npc.name || 'Unknown'}`;
-        if (data.npc.description) {
-          spotlightInfo.textContent += ` - ${data.npc.description}`;
-        }
-      }
-      
-      // Update spotlight portrait if available
-      const spotlightPortrait = document.getElementById('spotlightPortrait');
-      if (spotlightPortrait && (data.npc.portraitUrl || data.npc.imageUrl)) {
-        spotlightPortrait.src = data.npc.portraitUrl || data.npc.imageUrl;
-        spotlightPortrait.style.display = 'block';
-        console.log('👤 NPC portrait loaded:', data.npc.portraitUrl || data.npc.imageUrl);
-      } else if (spotlightPortrait) {
-        spotlightPortrait.style.display = 'none';
-      }
-      
-      console.log('👤 NPC updated:', data.npc.name);
-    }
-    
-    // ================================
-    // CHARACTER SPOTLIGHT CHECK
-    // ================================
-    if (data.spotlight) {
-      const spotlightInfo = document.getElementById('spotlightInfo');
-      if (spotlightInfo) {
-        spotlightInfo.textContent = `Spotlight: ${data.spotlight.characterName || 'Unknown'}`;
-      }
-      console.log('🎭 Spotlight on:', data.spotlight.characterName);
-    }
-    
-    // ================================
-    // MUSIC UPDATE - ENHANCED!
-    // ================================
-    if (data.music && !data.tagsOnly) {  // Skip if tags-only update
-      const musicInfo = document.getElementById('musicInfo');
-      if (musicInfo) {
-        musicInfo.textContent = data.music.name || 'Unknown Track';
-      }
-      
-      // Update audio player - ALWAYS show if URL exists
-      const audioPlayer = document.getElementById('musicPlayer');
-      if (audioPlayer) {
-        if (data.music.url) {
-          console.log('🎵 Music URL found:', data.music.url);
-          
-          // Set source
-          audioPlayer.src = data.music.url;
-          
-          // ALWAYS show player if there's a URL
-          audioPlayer.style.display = 'block';
-          
-          // Set loop if needed
-          audioPlayer.loop = !!(data.music.loop || data.music.isLooping);
-          
-          // Try to auto-play
-          audioPlayer.play().then(() => {
-            console.log('✅ Music autoplaying:', data.music.name);
-          }).catch(err => {
-            console.log('ℹ️ Autoplay blocked - user must click play button');
-            console.log('   (This is normal browser behavior for security)');
-          });
-          
-          console.log('🎵 Music player ready:', data.music.name);
-        } else {
-          // No URL, hide player
-          audioPlayer.style.display = 'none';
-          console.log('ℹ️ No music URL provided');
-        }
-      } else {
-        console.warn('⚠️ Music player element (#musicPlayer) not found in HTML!');
-      }
-      
-      console.log('🎵 Music updated:', data.music.name);
-    }
-    
-    // ================================
-    // DOWNTIME UNLOCK FROM MC
-    // Allows players to edit Growth/Shade/Release
-    // ================================
-    if (data.downtimeUnlocked !== undefined) {
-      console.log('🌙 Downtime status received:', data.downtimeUnlocked);
-      
-      // Update characterData
-      if (window.characterData) {
-        window.characterData.downtimeUnlocked = data.downtimeUnlocked;
-        console.log('🌙 characterData.downtimeUnlocked set to:', data.downtimeUnlocked);
-      }
-      
-      // Show/hide downtime indicator
-      const indicator = document.getElementById('downtimeIndicator');
-      if (indicator) {
-        indicator.style.display = data.downtimeUnlocked ? 'block' : 'none';
-      }
-      
-      // Show notification to player
-      if (window.showNotification) {
-        if (data.downtimeUnlocked) {
-          window.showNotification('🌙 DOWNTIME: You may now update Growth/Shade/Release!');
-        } else {
-          window.showNotification('🔒 Downtime ended - Growth/Shade/Release locked');
-        }
-      }
-    }
-    
-    // ================================
-    // TAG UPDATES - FIXED STRUCTURE!
-    // MC sends: {players: [{name, storyTags, currentStatuses}], spotlightedPlayer: "name"}
-    // ================================
-    if (data.players && Array.isArray(data.players)) {
-      console.log('🏷️ Player tags received from MC:', data.players);
-      console.log('🎯 Spotlighted player:', data.spotlightedPlayer);
-      
-      // Get our character name - try multiple sources
-      let ourCharacterName = window.characterData?.name;
-      
-      // Fallback 1: Check DOM element if window.characterData.name is empty
-      if (!ourCharacterName) {
-        const nameElement = document.getElementById('characterName');
-        if (nameElement) {
-          // Could be an input or a text element
-          const domName = nameElement.value || nameElement.textContent;
-          if (domName && domName !== 'Character Name' && domName.trim() !== '') {
-            ourCharacterName = domName.trim();
-            console.log('📛 Got character name from DOM:', ourCharacterName);
-          }
-        }
-      }
-      
-      // Fallback 2: Check localStorage for current character name
-      if (!ourCharacterName) {
-        const storedName = localStorage.getItem('currentCharacterName');
-        if (storedName) {
-          ourCharacterName = storedName;
-          console.log('📛 Got character name from localStorage:', ourCharacterName);
-        }
-      }
-      
-      // Fallback 3: If we're the spotlighted player and only one player in broadcast, use that
-      if (!ourCharacterName && data.players.length === 1) {
-        ourCharacterName = data.players[0].name;
-        console.log('📛 Using only player in broadcast:', ourCharacterName);
-      }
-      
-      // Fallback 4: If spotlighted player matches a player in broadcast, use that
-      if (!ourCharacterName && data.spotlightedPlayer) {
-        const spotlightedInBroadcast = data.players.find(p => p.name === data.spotlightedPlayer);
-        if (spotlightedInBroadcast) {
-          ourCharacterName = data.spotlightedPlayer;
-          console.log('📛 Using spotlighted player name:', ourCharacterName);
-        }
-      }
-      
-      if (!ourCharacterName) {
-        console.log('⚠️ Could not determine character name from any source');
-        console.log('   window.characterData:', window.characterData);
-        console.log('   window.characterData?.name:', window.characterData?.name);
-        console.log('   DOM #characterName:', document.getElementById('characterName')?.value);
-        console.log('   localStorage currentCharacterName:', localStorage.getItem('currentCharacterName'));
-        return;
-      }
-      
-      console.log('✅ Looking for our character:', ourCharacterName);
-      
-      // Find our player data in the broadcast
-      const ourPlayerData = data.players.find(p => p.name === ourCharacterName);
-      
-      if (ourPlayerData) {
-        console.log('✅ Found our character data in broadcast:', ourPlayerData);
-        
-        // Check if we're spotlighted
-        const isSpotlighted = data.spotlightedPlayer === ourCharacterName;
-        if (isSpotlighted) {
-          console.log('🎭 WE ARE SPOTLIGHTED!');
-        }
-        
-        // Update character data with tags from MC
-        if (window.characterData) {
-          // Update story tags
-          if (ourPlayerData.storyTags) {
-            window.characterData.storyTags = [...ourPlayerData.storyTags];
-            console.log('📖 Story tags updated:', window.characterData.storyTags);
-          }
-          
-          // Update status tags (already formatted by MC)
-          if (ourPlayerData.currentStatuses) {
-            window.characterData.currentStatuses = [...ourPlayerData.currentStatuses];
-            console.log('📌 Status tags updated:', window.characterData.currentStatuses);
-          }
-          
-          // Dispatch mc-tag-update event FIRST for firebase-broadcast.js to track MC tags
-          // This MUST happen before any UI updates that might trigger a broadcast
-          const tagTrackingEvent = new CustomEvent('mc-tag-update', {
-            detail: {
-              statusTags: ourPlayerData.currentStatuses || [],
-              storyTags: ourPlayerData.storyTags || []
-            }
-          });
-          document.dispatchEvent(tagTrackingEvent);
-          console.log('📡 mc-tag-update event dispatched for tag tracking');
-          
-          // Dispatch custom event for UI update
-          const tagEvent = new CustomEvent('mc-tags-updated', {
-            detail: {
-              storyTags: ourPlayerData.storyTags || [],
-              currentStatuses: ourPlayerData.currentStatuses || [],
-              isSpotlighted: isSpotlighted
-            }
-          });
-          document.dispatchEvent(tagEvent);
-          console.log('📡 mc-tags-updated event dispatched for UI');
-          
-          // Call update function if it exists
-          if (window.updateCharacterDisplay) {
-            window.updateCharacterDisplay();
-            console.log('🔄 Character display updated');
-          }
-          
-          // Calculate power with new status tags if function exists
-          if (window.calculateTotalPower) {
-            window.calculateTotalPower();
-            console.log('⚡ Power recalculated with status modifiers');
-          }
-        }
-      } else {
-        console.log('ℹ️ Our character not found in MC broadcast (we might not be in the session yet)');
-      }
-    }
-    
-    // Legacy tag format support (direct tags object)
-    if (data.tags && !data.players) {
-      console.log('🏷️ Legacy tag format received:', data.tags);
-      
-      // Dispatch custom event for tag updates
-      const tagEvent = new CustomEvent('mc-tag-update', {
-        detail: {
-          statusTags: data.tags.status || [],
-          storyTags: data.tags.story || []
-        }
-      });
-      document.dispatchEvent(tagEvent);
-      
-      // Apply tags to character if function exists
-      if (window.applyMcTagsToCharacter) {
-        console.log('📝 Applying legacy tags to character...');
-        window.applyMcTagsToCharacter(data.tags);
-      }
-    }
-    
-    // Update sync status badge
-    updateSyncBadge(true);
-    
-  }, (error) => {
-    console.error('❌ Error listening to MC broadcasts:', error);
-    updateSyncBadge(false);
-  });
-  
-  console.log('✅ MC broadcast listener active');
-  console.log('   📥 Listening for: location, music, npc, players (with tags), spotlightedPlayer');
+    unsubscribe = onValue(ref(database, 'mcBroadcast'), snapshot => {
+      readError = false;
+      updateSyncBadge();
+      liveSnapshot = snapshot.val();
+      if (liveSnapshot) renderBroadcast(liveSnapshot);
+    }, error => {
+      readError = true;
+      updateSyncBadge();
+      console.error('Cannot read MC broadcast', error);
+    });
+    window.dispatchEvent(new CustomEvent('firebaseAuthReady', { detail: { userId: user.uid } }));
+  }, authFailed);
 }
 
-// ================================
-// SYNC STATUS BADGE
-// ================================
+function showImage(id, url) {
+  const image = document.getElementById(id);
+  if (!image) return;
+  if (url && image.getAttribute('src') !== url) image.src = url;
+  image.style.display = url ? 'block' : 'none';
+}
 
-function updateSyncBadge(isConnected) {
-  const syncBadge = document.getElementById('syncBadge');
-  if (!syncBadge) return;
-  
-  if (isConnected) {
-    syncBadge.textContent = '● Live Sync';
-    syncBadge.classList.remove('offline');
-    syncBadge.classList.add('online');
-  } else {
-    syncBadge.textContent = '● Offline';
-    syncBadge.classList.remove('online');
-    syncBadge.classList.add('offline');
+function renderMusic(track) {
+  const audio = document.getElementById('musicPlayer');
+  if (!audio) return;
+  const url = track?.url || '';
+  const playing = !!url && track.isPlaying !== false;
+  document.getElementById('musicInfo').textContent = url ? track.name || 'Track' : '—';
+  audio.loop = !!(track?.loop || track?.isLooping);
+  audio.style.display = url ? 'block' : 'none';
+  // Realtime Database sends the whole scene on every patch. Respect a
+  // listener's local pause and position unless the playback command changes.
+  if (url === previousMusic?.url && playing === previousMusic.playing) return;
+  if (!playing) audio.pause();
+  if (!url) audio.removeAttribute('src');
+  else if (url !== previousMusic?.url) audio.src = url;
+  previousMusic = { url, playing };
+  if (playing) audio.play().catch(() => {
+    document.getElementById('musicInfo').textContent += ' · Tap play to start';
+  });
+}
+
+function renderBroadcast(data) {
+  const location = data.location || data.environment;
+  const status = document.getElementById('mcStatus');
+  if (status) status.textContent = 'MC update received';
+  if (location) {
+    document.getElementById('sceneInfo').textContent =
+      [location.name || 'Unknown location', location.description].filter(Boolean).join(' — ');
+    showImage('sceneImage', location.imageUrl);
   }
+  if (data.npc) {
+    const npc = data.npc;
+    document.getElementById('spotlightInfo').textContent =
+      'NPC: ' + [npc.name, npc.description].filter(Boolean).join(' — ');
+    showImage('spotlightPortrait', npc.portraitUrl || npc.imageUrl);
+  }
+  if (data.music || (location && !data.tagsOnly)) renderMusic(data.music);
+  applyMcState();
+}
+
+// A character may be loaded after the initial Firebase snapshot. Never
+// assume an unnamed sheet belongs to the only player in a broadcast.
+export function applyMcState() {
+  const data = liveSnapshot;
+  const character = window.characterData;
+  if (!data || !character) return;
+  const name = character.name?.trim();
+  const uid = window.currentUserId;
+  const spotlight = data.spotlightedPlayer || data.spotlight?.characterName;
+  const self = data.spotlightedSessionId ? data.spotlightedSessionId === uid : name === spotlight;
+  const label = document.getElementById('playerSpotlight');
+  if (label) label.textContent = spotlight ? 'Spotlight: ' + spotlight + (self ? ' (you)' : '') : '';
+
+  if (typeof data.downtimeUnlocked === 'boolean') {
+    const changed = character.downtimeUnlocked !== data.downtimeUnlocked;
+    character.downtimeUnlocked = data.downtimeUnlocked;
+    const indicator = document.getElementById('downtimeIndicator');
+    if (indicator) indicator.style.display = data.downtimeUnlocked ? 'block' : 'none';
+    if (changed) window.showNotification?.(data.downtimeUnlocked ? '🌙 Downtime started' : '🔒 Downtime ended');
+  }
+  const roster = Array.isArray(data.players) ? data.players.filter(Boolean) : [];
+  const target = roster.find(p => p.sessionId && p.sessionId === uid && (!p.characterId || p.characterId === character.characterId)) ||
+    roster.find(p => !p.sessionId && name && p.name === name) ||
+    roster.find(p => p.name === 'ALL_PLAYERS');
+  if (!target && !data.tags) return;
+  document.dispatchEvent(new CustomEvent('mc-tag-update', { detail: {
+    statusTags: target?.currentStatuses || target?.tags?.status || data.tags?.status || [],
+    storyTags: target?.storyTags || target?.tags?.story || data.tags?.story || []
+  } }));
 }
 
 // ================================
 // CLOUD STORAGE FUNCTIONS
 // ================================
+
+function characterKey(name) {
+  return name.replace(/[%.#$\[\]\/\x00-\x1f\x7f]/g, value =>
+    '%' + value.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+}
 
 /**
  * Save a character to cloud storage
@@ -431,7 +197,7 @@ export async function saveCharacterToCloud(characterData) {
   }
   
   try {
-    const charRef = ref(database, `users/${window.currentUserId}/characters/${characterData.name}`);
+    const charRef = ref(database, `users/${window.currentUserId}/characters/${characterKey(characterData.name)}`);
     
     // Add timestamp
     const dataToSave = {
@@ -457,6 +223,8 @@ export async function saveCharacterToCloud(characterData) {
     
     return true;
   } catch (error) {
+    const badge = document.getElementById('cloudBadge');
+    if (badge) badge.textContent = 'Save failed';
     console.error('❌ Failed to save character to cloud:', error);
     return false;
   }
@@ -478,7 +246,7 @@ export async function loadCharacterFromCloud(characterName) {
   
   try {
     const { get } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js');
-    const charRef = ref(database, `users/${window.currentUserId}/characters/${characterName}`);
+    const charRef = ref(database, `users/${window.currentUserId}/characters/${characterKey(characterName)}`);
     
     console.log('☁️ Loading character from cloud:', characterName);
     
@@ -540,7 +308,7 @@ export async function deleteCharacterFromCloud(characterName) {
   
   try {
     const { remove } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js');
-    const charRef = ref(database, `users/${window.currentUserId}/characters/${characterName}`);
+    const charRef = ref(database, `users/${window.currentUserId}/characters/${characterKey(characterName)}`);
     
     console.log('☁️ Deleting character from cloud:', characterName);
     
@@ -612,11 +380,3 @@ window.loadCharactersFromCloud = loadCharactersFromCloud;
 window.deleteCharacterFromCloud = deleteCharacterFromCloud;
 window.saveLastCharacterToCloud = saveLastCharacterToCloud;
 window.loadLastCharacterFromCloud = loadLastCharacterFromCloud;
-
-console.log('✅ firebase-config.js loaded - COMPLETE FIX VERSION');
-console.log('   📥 Listening: mcBroadcast');
-console.log('   📤 Broadcasting: playerCharacters/{userId}, playerRolls/{userId}');
-console.log('   ☁️ Cloud storage: users/{userId}/characters');
-console.log('   🎵 Music player: ALWAYS shows when URL present');
-console.log('   🏷️ Tags: Handles players array with spotlightedPlayer');
-console.log('   🎯 Element IDs: sceneInfo, musicInfo, spotlightInfo, musicPlayer');
