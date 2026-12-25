@@ -57,15 +57,11 @@ For local playtesting, use the [Firebase emulator setup in the MC repository](ht
 
 ### 6. **Juice System**
 
-The existing house rules award Juice on ordinary hits and allow a spend for Power. Strike a Pose uses its own Power-based award with a minimum of two on 10+.
+Strike a Pose earns Juice equal to Power on a hit. The minimum is 1 on 7–9, 2 on 10+, or 3 on 12+ with Overdrive active. The other six core moves grant no automatic Juice by default. Preparation and relationship downtime have their own awards.
 
-- **Generate Juice on rolls**:
-  - **7-9**: +1 Juice
-  - **10+**: +3 Juice
-- **Spend Juice**:
-  - Spend up to 3 Juice to increase Power (+1 per Juice)
-  - New combos burn two eligible power tags.
-- **Reset clears unused Juice**
+Add story tags or positive statuses, edit the preview and choose **Done Spending Juice**. Each tag, tier or upgrade costs 1. Upgrades normally require 10+. **Reset choices** clears only the selected effect’s upgrades. **Remove** drops the entire planned effect.
+
+For special grants and the optional ordinary-hit and Power house rules, see the [Juice guide](JUICE-SYSTEM-IMPLEMENTATION-GUIDE.md).
 
 ### 7. **Auto-Growth on Weakness**
 - Each weakness invoked on a regular roll marks Growth on its own theme, including on a hit.
@@ -91,8 +87,8 @@ The existing house rules award Juice on ordinary hits and allow a spend for Powe
 
 ### Power Calculation
 1. **Click Power Tags** → Each adds +1 Power (once per roll)
-2. Use the strongest helpful and strongest impeding **status**. Click a temporary status to include it.
-3. **Spend Juice** to boost power (up to +3)
+2. Select relevant player statuses. The strongest help and strongest hindrance count.
+3. Choose **+1** or **−1** for each relevant story tag.
 4. **Total Power** displayed before rolling
 
 ### Dice Rolling Flow
@@ -100,8 +96,8 @@ The existing house rules award Juice on ordinary hits and allow a spend for Powe
 2. **Click relevant tags** from your themes
 3. **Check total power** in dice roller
 4. **Roll 2d6 + Power**
-5. **Receive Juice** based on result (7-9 = 1, 10+ = 3)
-6. **Reset** when done (clears unused Juice and clicked tags)
+5. **Resolve the move** and spend any Juice awarded.
+6. **Reset** when done to clear selections and refund any unused house-rule boost.
 
 ### Tag Combos
 - Create custom combos with two eligible tags
@@ -221,7 +217,7 @@ table-session.js            # Joining, leaving and detaching listeners
 | Fading Mechanics | None | Shade/Release trackers |
 | Tag Burning | Basic | Flame icons with recovery system |
 | Core Move Selection | Optional | **Required** before rolling |
-| Juice System | Manual | Auto-generated on rolls |
+| Juice System | Manual | Strike a Pose, downtime and manual grants |
 | Weakness Mechanics | None | Growth on invoked weaknesses |
 | Color Customization | Fixed | Hexcode picker |
 | Portrait Modes | Single | Civilian + Q-Factor toggle |
@@ -240,7 +236,7 @@ table-session.js            # Joining, leaving and detaching listeners
 - Red warning will appear if you try without selecting
 
 ### Juice Not Generating
-- Juice only generates on **7-9** (1 Juice) or **10+** (3 Juice)
+- Check that you rolled **Strike a Pose**. Other core moves award Juice only if house rules are enabled.
 - Rolling **6-** gives no Juice
 
 ### Firebase Not Connecting

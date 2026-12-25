@@ -18,6 +18,7 @@
   "currentPortraitMode": "civilian",
   "themeColor": "#4A7C7E",
   "juice": 0,
+  "juiceHouseRule": false,
 
   "themes": [
     {
@@ -103,9 +104,9 @@
 
   "_DICE_MECHANICS": {
     "core_move_required": "Must select a core move before rolling",
-    "juice_generation": "7-9 = +1 Juice, 10+ = +3 Juice",
-    "juice_spending": "Spend up to 3 Juice to add to Power, OR spend 3 Juice to use a Combo",
-    "reset": "Reset button clears unused Juice and all clicked tags"
+    "juice_generation": "Strike a Pose hits grant Power in Juice, minimum 1 on 7-9, 2 on 10+, 3 on 12+ with Overdrive.",
+    "juice_spending": "1 Juice per story tag, positive status tier or eligible upgrade. Direct Power boosts use optional house rules.",
+    "reset": "Reset clears selected tags and refunds unused house-rule boosts."
   },
 
   "_FIREBASE_BROADCAST": {

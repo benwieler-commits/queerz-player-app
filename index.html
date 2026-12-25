@@ -354,15 +354,29 @@
             <div class="juice-tracker">
                 <h3>✨ JUICE</h3>
                 <div class="juice-display">
-                    <button id="juiceDown" class="juice-btn">−</button>
+                    <button id="juiceDown" class="juice-btn" aria-label="Remove one Juice">−</button>
                     <span id="juiceCount" class="juice-count">0</span>
-                    <button id="juiceUp" class="juice-btn">+</button>
+                    <button id="juiceUp" class="juice-btn" aria-label="Add one Juice">+</button>
                 </div>
                 <div class="juice-options">
-                    <button id="spendJuiceBtn" class="btn-spend-juice">Spend Juice for Power (+1 per Juice)</button>
+                    <button id="spendJuiceBtn" class="btn-spend-juice">Spend Juice on tags or statuses</button>
+                    <div id="poseOptions" hidden>
+                        <label><input type="checkbox" id="poseOverdrive"> Overdrive applies to this roll</label>
+                        <label><input type="checkbox" id="poseVersatile"> Love Is Versatile (Magic story tags only)</label>
+                    </div>
+                    <details id="juiceSettings">
+                        <summary>Special grants &amp; house rules</summary>
+                        <p>Use + or − for a grant or adjustment agreed with the MC.</p>
+                        <label><input type="checkbox" id="specialJuiceGrant"> My grant counts as a 10+ on Strike a Pose</label>
+                        <label><input type="checkbox" id="juiceHouseRule"> Use house rules for this character</label>
+                        <p>Other moves grant 1 Juice on 7–9 and 3 on 10+. You can spend up to 3 Juice for Power on the next regular roll.</p>
+                    </details>
+                    <button id="boostWithJuice" class="btn-spend-juice" hidden>Spend 1 Juice for +1 Power</button>
+                    <button id="refundBoost" class="juice-secondary" hidden>Undo Power boost</button>
                     <button id="useComboBtn" class="btn-use-combo">Use Combo (see below)</button>
                 </div>
             </div>
+
 
             <!-- Downtime Section (NEW) -->
             <div class="downtime-section">
@@ -592,14 +606,14 @@
             <!-- Current Statuses -->
             <div class="status-panel">
                 <h3>Status Tags</h3>
-                <p class="tag-source-note">⭐ MC-assigned (auto-apply) | 👤 Player-created (from Juice)</p>
+                <p class="tag-source-note">⭐ MC statuses apply automatically. Select a relevant 👤 player status to use its tier.</p>
                 <div id="statusList" class="tag-display"></div>
             </div>
 
             <!-- Story Tags -->
             <div class="story-panel">
                 <h3>Story Tags</h3>
-                <p class="tag-source-note">⭐ MC-assigned (auto-apply) | 👤 Player-created (from Juice)</p>
+                <p class="tag-source-note">Select +1 if a story tag helps, or −1 if it hinders. Select it again to clear.</p>
                 <div id="storyTagList" class="tag-display"></div>
             </div>
 
@@ -612,72 +626,65 @@
         </div>
     </section>
 
-    <!-- JUICE SPENDING MODAL (NEW) -->
-    <div id="juiceSpendingModal" class="juice-modal hidden">
+    <!-- Spend Juice on effects for this action. Only Done updates the character. -->
+    <dialog id="juiceSpendingModal" class="juice-modal hidden" role="dialog" aria-modal="true" aria-labelledby="juiceTitle">
         <div class="juice-modal-content">
             <div class="juice-modal-header">
-                <h2>✨ Spend Your Juice!</h2>
-                <p class="juice-available">You have <span id="modalJuiceCount">0</span> Juice available</p>
+                <h2 id="juiceTitle" tabindex="-1" autofocus>Spend Juice</h2>
+                <p class="juice-available" aria-live="polite"><span id="modalJuiceCount">0</span> Juice left</p>
             </div>
-
             <div class="juice-spending-options">
-                <!-- Create Story Tag -->
-                <div class="spending-option">
-                    <h3>⚡ Create Story Tag (1 Juice each)</h3>
+                <p id="juiceContext"></p>
+                <div class="spending-option" id="storyPurchase">
+                    <h3><label for="newStoryTagName">Story tag</label> <small>1 Juice</small></h3>
                     <div class="spending-controls">
-                        <input type="text" id="newStoryTagName" class="juice-input" placeholder="Tag name (e.g., 'confident-energy')">
-                        <button id="createStoryTagBtn" class="btn-juice-action">Create Tag (1 Juice)</button>
+                        <input type="text" id="newStoryTagName" class="juice-input" placeholder="Give your tag a name">
+                        <button type="button" id="createStoryTagBtn" class="btn-juice-action">Add tag</button>
                     </div>
                 </div>
-
-                <!-- Create Status -->
-                <div class="spending-option">
-                    <h3>🟢 Create Positive Status (1 Juice per tier)</h3>
+                <div class="spending-option" id="statusPurchase">
+                    <h3><label for="newStatusName">Positive status</label> <small>1 Juice per tier</small></h3>
                     <div class="spending-controls">
-                        <input type="text" id="newStatusName" class="juice-input" placeholder="Status name (e.g., 'battle-ready')">
-                        <select id="statusTier" class="juice-select">
-                            <option value="1">Tier 1 (1 Juice)</option>
-                            <option value="2">Tier 2 (2 Juice)</option>
-                            <option value="3">Tier 3 (3 Juice)</option>
-                            <option value="4">Tier 4 (4 Juice)</option>
+                        <input type="text" id="newStatusName" class="juice-input" placeholder="Name your status">
+                        <select id="statusTier" class="juice-select" aria-label="Status tier">
+                            <option value="1">Tier 1</option>
+                            <option value="2">Tier 2</option>
+                            <option value="3">Tier 3</option>
+                            <option value="4">Tier 4</option>
                         </select>
-                        <button id="createStatusBtn" class="btn-juice-action">Create Status</button>
+                        <button type="button" id="createStatusBtn" class="btn-juice-action">Add status</button>
                     </div>
                 </div>
-
-                <!-- Special Upgrades (only on 10+) -->
-                <div id="specialUpgrades" class="spending-option" style="display: none;">
-                    <h3>⚠️ Special Upgrades (Only on 10+)</h3>
+                <div id="createdItemsList" class="created-items-list" role="group" aria-label="Planned effects"></div>
+                <section id="specialUpgrades" class="spending-option" hidden aria-labelledby="upgradeHeading">
+                    <h3 id="upgradeHeading">Special upgrades <small>1 Juice each</small></h3>
+                    <p id="upgradeTarget"></p>
                     <div class="upgrade-checkboxes">
-                        <label class="upgrade-checkbox">
+                        <label class="juice-choice">
                             <input type="checkbox" id="prolongEffect">
-                            <span>🔄 Prolong Effect (1 Juice) - Makes last tag/status "ongoing" instead of temporary</span>
+                            <span><strong>Prolong Effect</strong><span id="prolongHint">Keep the effect in play after its first use.</span></span>
                         </label>
-                        <label class="upgrade-checkbox">
+                        <label class="juice-choice">
                             <input type="checkbox" id="scaleUpEffect">
-                            <span>📈 Scale Up Effect (1 Juice) - Narrative: bigger, more powerful</span>
+                            <span><strong>Scale Up Effect</strong><span id="scaleHint">Reach a larger group or area.</span></span>
                         </label>
-                        <label class="upgrade-checkbox">
+                        <label id="scaleSteps" hidden>Size factors (1 Juice each)
+                            <select id="scaleCount" class="juice-select"></select>
+                        </label>
+                        <label class="juice-choice">
                             <input type="checkbox" id="makeFlashier">
-                            <span>✨ Make It Flashier (1 Juice) - Narrative: more impressive, stylish</span>
+                            <span><strong>Make It Flashier</strong><span id="flashyHint">Keep everyone’s attention on you.</span></span>
                         </label>
                     </div>
-                </div>
-
-                <!-- Created Items List -->
-                <div class="created-items">
-                    <h4>📝 Items Created This Roll:</h4>
-                    <div id="createdItemsList" class="created-items-list">
-                        <p class="empty-message">No items created yet</p>
-                    </div>
-                </div>
+                    <button type="button" id="resetJuiceUpgrades" class="juice-secondary">Reset choices</button>
+                </section>
             </div>
-
             <div class="juice-modal-footer">
-                <button id="closeJuiceModalBtn" class="btn-juice-done">Done Spending Juice</button>
+                <p id="juiceSummary" role="status"></p>
+                <button type="button" id="closeJuiceModalBtn" class="btn-juice-done">Done Spending Juice</button>
             </div>
         </div>
-    </div>
+    </dialog>
 
     <!-- SLAY UPGRADES MODAL -->
     <div id="slayUpgradesModal" class="move-modal hidden">
@@ -999,7 +1006,7 @@
                     <h3 class="move-name">STRIKE A POSE</h3>
                     <p class="move-trigger"><strong>Trigger:</strong> Give self/ally positive status or make an impression</p>
                     <div class="move-results">
-                        <p><strong>ON A HIT (7+):</strong> Gain Juice = Power (min 2 on 10+). Spend Juice to create story tags (1 each) or statuses (1 per tier).</p>
+                        <p><strong>ON A HIT (7+):</strong> Gain Juice equal to Power, with a minimum of 1 on 7–9 and 2 on 10+. Spend 1 per story tag or positive status tier. A 12+ in Overdrive gives at least 3.</p>
                         <p><strong>ON A 10+:</strong> Also buy upgrades (1 Juice each): ⏰ Prolong effect (ongoing), 📏 Scale up, ✨ Make flashier</p>
                         <p><strong>ON A MISS (6-):</strong> MC makes a hard move</p>
                     </div>

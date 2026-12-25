@@ -1,369 +1,50 @@
-# 🎮 QUEERZ! JUICE SYSTEM IMPLEMENTATION GUIDE
-
-## ✅ Implementation Complete!
-
-This guide explains the comprehensive Juice system that has been implemented in your QUEERZ! Player Companion App.
-
----
-
-## 📝 WHAT'S NEW
-
-### 1. **Strike a Pose Special Juice Rules** ⭐
-- **Normal Moves**: Auto-award +3 Juice on 10+, +1 Juice on 7-9 (unchanged)
-- **Strike a Pose** (NEW special rules):
-  - On 7+: Gain Juice equal to **Power used in the roll**
-  - On 10+: Gain **minimum of 2 Juice** (even if Power was 0 or 1)
-  - Example: If Power is 4 and roll is 11 → gain 4 Juice
-  - Example: If Power is 1 and roll is 10 → gain 2 Juice (minimum enforced)
-
-### 2. **Juice Spending Interface** 💰
-After a successful Strike a Pose roll (7+), a modal automatically appears allowing you to spend Juice on:
-
-**Create Story Tag** (1 Juice each):
-- Enter tag name (e.g., "confident-energy")
-- Tag is marked as "temporary" (single-use) by default
-- Can be made "ongoing" with the "Prolong Effect" upgrade
-
-**Create Positive Status** (1 Juice per tier):
-- Enter status name (e.g., "battle-ready")
-- Select tier (1-4)
-- Cost = tier value (tier-3 costs 3 Juice)
-- Status is "temporary" by default
-- Can be made "ongoing" with the "Prolong Effect" upgrade
-
-**Special Upgrades** (Only on 10+ rolls):
-- ✅ **Prolong Effect** (1 Juice): Makes the LAST created tag/status "ongoing" instead of temporary
-- ✅ **Scale Up Effect** (1 Juice): Narrative flag - makes effect bigger, more powerful
-- ✅ **Make It Flashier** (1 Juice): Narrative flag - makes effect more impressive, stylish
-
-### 3. **Downtime Moves** 🌙
-
-**Prepare for Action** button:
-- Instantly adds +3 Juice
-- Represents downtime move from official rules
-
-**Deepen Relationship** button:
-- Opens modal with sliders
-- Divide 3 points between Clues and Juice
-- Sliders sync automatically (total always = 3)
-- Confirm to apply
-
-### 4. **Clues Tracker** 🔍
-- New resource tracker below Downtime buttons
-- +/- buttons to adjust manually
-- Also gained through Deepen Relationship move
-- Used for investigation and information gathering
-
-### 5. **Player vs MC Tag Distinction** 👤⭐
-- **Player-created tags** (from Juice): Marked with 👤 icon
-- **MC-created tags**: Marked with ⭐ icon
-- Visual distinction helps track tag sources
-
----
-
-## 🎯 HOW TO USE THE JUICE SYSTEM
-
-### **Playing Strike a Pose:**
-
-1. **Select "Strike a Pose"** from the move selector
-2. **Apply relevant tags** from your themes (click to highlight)
-3. **Click "Roll 2d6 + Power"**
-4. **Juice is auto-awarded:**
-   - Roll 10+ → Gain max(Power, 2) Juice
-   - Roll 7-9 → Gain Power Juice
-   - Roll 6- → 0 Juice
-5. **Juice Spending Modal appears** (on 7+ only)
-6. **Spend your Juice:**
-   - Create story tags for narrative advantages
-   - Create positive statuses for mechanical bonuses
-   - On 10+: Apply upgrades to enhance effects
-7. **Click "Done Spending Juice"** when finished
-
-### **Using Downtime:**
-
-**To Prepare for Action:**
-- Click "Prepare for Action" button
-- Instantly gain +3 Juice
-- Use this when you have narrative downtime
-
-**To Deepen Relationship:**
-- Click "Deepen Relationship" button
-- Drag sliders to divide 3 points between Clues and Juice
-- Click "Confirm" to apply
-- Example: 2 Clues + 1 Juice, or 1 Clues + 2 Juice, etc.
-
----
-
-## 🔧 TECHNICAL CHANGES SUMMARY
-
-### **Files Modified:**
-
-1. **index.html**
-   - Added Downtime section with buttons
-   - Added Clues tracker
-   - Added Juice Spending Modal
-   - Added Deepen Relationship Modal
-   - Updated tag source notes
-
-2. **styles.css**
-   - Added Downtime section styling (purple gradient, touch-friendly buttons)
-   - Added Clues tracker styling
-   - Added Juice Spending Modal styling (full-screen overlay, animated)
-   - Added Deepen Relationship Modal styling
-   - Added player-created vs MC-created tag icons
-   - Added responsive design for mobile
-
-3. **app.js**
-   - Added `clues` to characterData
-   - Added `lastRollResult` tracking
-   - Added `createdItemsThisRoll` tracking
-   - Updated dice rolling logic for Strike a Pose special rules
-   - Added `openJuiceSpendingModal()` function
-   - Added `closeJuiceSpendingModal()` function
-   - Added `createStoryTagFromJuice()` function
-   - Added `createStatusFromJuice()` function
-   - Added `applyJuiceUpgrades()` function
-   - Added `setupDowntime()` function
-   - Added `updateCluesDisplay()` function
-   - Added Deepen Relationship modal functions
-   - Updated tag display functions to show MC vs player-created distinction
-   - Added clues loading to `loadCharacterToUI()`
-
----
-
-## ✅ TESTING CHECKLIST
-
-### **Test 1: Strike a Pose Juice Calculation**
-- [ ] Select "Strike a Pose" move
-- [ ] Apply tags to get Power = 0
-- [ ] Roll and get 10+
-- [ ] Verify you gained **2 Juice** (minimum enforced) ✅
-- [ ] Reset and try with Power = 3
-- [ ] Roll and get 10+
-- [ ] Verify you gained **3 Juice** (equals Power) ✅
-- [ ] Reset and try with Power = 4
-- [ ] Roll and get 7-9
-- [ ] Verify you gained **4 Juice** (equals Power) ✅
-
-### **Test 2: Juice Spending Modal**
-- [ ] Strike a Pose and get 7+
-- [ ] Verify modal opens automatically ✅
-- [ ] Create a story tag (spend 1 Juice)
-- [ ] Verify tag appears in created items list ✅
-- [ ] Verify Juice count decreases ✅
-- [ ] Create a tier-2 status (spend 2 Juice)
-- [ ] Verify status appears in created items list ✅
-- [ ] Close modal
-- [ ] Verify tags appear in Story Tags section ✅
-- [ ] Verify statuses appear in Status Tags section ✅
-
-### **Test 3: Juice Upgrades (10+ only)**
-- [ ] Strike a Pose and get 10+
-- [ ] Verify "Special Upgrades" section is visible ✅
-- [ ] Create a story tag
-- [ ] Check "Prolong Effect"
-- [ ] Verify tag becomes "Ongoing" instead of "Temporary" ✅
-- [ ] Verify 1 Juice was deducted ✅
-- [ ] Try "Scale Up Effect" and "Make It Flashier"
-- [ ] Verify they cost 1 Juice each ✅
-
-### **Test 4: Downtime - Prepare for Action**
-- [ ] Note current Juice count
-- [ ] Click "Prepare for Action" button
-- [ ] Verify +3 Juice was added ✅
-- [ ] Verify notification appears ✅
-
-### **Test 5: Downtime - Deepen Relationship**
-- [ ] Click "Deepen Relationship" button
-- [ ] Verify modal opens ✅
-- [ ] Drag Clues slider to 2
-- [ ] Verify Juice slider automatically shows 1 ✅
-- [ ] Click "Confirm"
-- [ ] Verify +2 Clues, +1 Juice was added ✅
-- [ ] Verify notification appears ✅
-
-### **Test 6: Clues Tracker**
-- [ ] Click Clues "+" button
-- [ ] Verify Clues count increases ✅
-- [ ] Click Clues "-" button
-- [ ] Verify Clues count decreases ✅
-- [ ] Verify can't go below 0 ✅
-
-### **Test 7: Player vs MC Tag Distinction**
-- [ ] Create a story tag via Juice spending
-- [ ] Verify it has 👤 icon ✅
-- [ ] Ask MC to send you a tag (or manually add via MC broadcast)
-- [ ] Verify MC tags have ⭐ icon ✅
-
-### **Test 8: Normal Moves Still Work**
-- [ ] Select "Slay" move
-- [ ] Roll 10+
-- [ ] Verify you get **+3 Juice** (normal rules) ✅
-- [ ] Verify modal does NOT open ✅
-- [ ] Select "Get a Clue"
-- [ ] Roll 7-9
-- [ ] Verify you get **+1 Juice** (normal rules) ✅
-
-### **Test 9: Save/Load with Clues**
-- [ ] Set Clues to 5
-- [ ] Export JSON
-- [ ] Clear character
-- [ ] Import JSON
-- [ ] Verify Clues = 5 after load ✅
-
-### **Test 10: Responsive Design (Touch-friendly)**
-- [ ] Test on Surface Pro 4 touch interface
-- [ ] Verify buttons are large enough to tap ✅
-- [ ] Verify modals are easy to interact with ✅
-- [ ] Verify sliders work with touch ✅
-
----
-
-## 🎨 UI LOCATIONS
-
-### **Downtime Section**
-- **Location**: Center column, between Juice Tracker and Dice Roller
-- **Color**: Purple gradient (matches accent-purple theme)
-- **Components**:
-  - "Prepare for Action" button (left)
-  - "Deepen Relationship" button (right)
-  - Clues tracker below
-
-### **Juice Spending Modal**
-- **Trigger**: Automatically opens after successful Strike a Pose roll (7+)
-- **Appearance**: Full-screen overlay with dark gradient background
-- **Sections**:
-  - Header showing available Juice
-  - Story Tag creation
-  - Status creation
-  - Special Upgrades (10+ only)
-  - Created items list
-  - "Done Spending Juice" button
-
-### **Deepen Relationship Modal**
-- **Trigger**: Click "Deepen Relationship" button
-- **Appearance**: Centered modal with purple border
-- **Components**:
-  - Clues slider (0-3)
-  - Juice slider (0-3)
-  - Sliders sync automatically
-  - Confirm/Cancel buttons
-
-### **Tag Source Icons**
-- **Player-created**: 👤 icon in top-left corner
-- **MC-created**: ⭐ icon in top-left corner
-- **Location**: Story Tags and Status Tags sections
-
----
-
-## 🐛 TROUBLESHOOTING
-
-### **Modal doesn't open after Strike a Pose:**
-- Check browser console for errors
-- Verify you selected "Strike a Pose" before rolling
-- Verify roll result was 7 or higher
-- Try hard refresh (Ctrl+F5)
-
-### **Clues not showing:**
-- Export character JSON
-- Verify `"clues": 0` exists in the JSON
-- If missing, manually add it or re-import
-
-### **Juice calculation seems wrong:**
-- Verify you selected "Strike a Pose" (check selected move display)
-- Check roll result and Power value
-- Formula: 10+ = max(Power, 2), 7-9 = Power
-
-### **Sliders not syncing in Deepen Relationship:**
-- Clear browser cache
-- Hard refresh
-- Check browser console for JavaScript errors
-
----
-
-## 📚 CODE LOCATIONS
-
-### **Strike a Pose Juice Logic:**
-- **File**: `app.js`
-- **Lines**: ~533-626
-- **Function**: Inside `rollBtn.addEventListener('click', ...)`
-
-### **Juice Spending Modal:**
-- **File**: `app.js`
-- **Lines**: ~1710-1956
-- **Functions**:
-  - `openJuiceSpendingModal()`
-  - `closeJuiceSpendingModal()`
-  - `createStoryTagFromJuice()`
-  - `createStatusFromJuice()`
-  - `applyJuiceUpgrades()`
-  - `updateCreatedItemsList()`
-
-### **Downtime Functions:**
-- **File**: `app.js`
-- **Lines**: ~1958-2059
-- **Functions**:
-  - `setupDowntime()`
-  - `updateCluesDisplay()`
-  - `openDeepenRelationshipModal()`
-  - `closeDeepenRelationshipModal()`
-  - `confirmDeepenRelationship()`
-
-### **Tag Display Updates:**
-- **File**: `app.js`
-- **Lines**: ~1347-1467
-- **Functions**:
-  - `updateStatusTagsDisplay()` (updated)
-  - `updateStoryTagsDisplay()` (updated)
-
----
-
-## 🎉 FEATURES PRESERVED
-
-All existing features still work:
-- ✅ Tag burning mechanics
-- ✅ Combo system
-- ✅ Firebase cloud sync
-- ✅ MC broadcast system
-- ✅ Portrait toggling
-- ✅ Theme tracking (Rainbow/Anchor)
-- ✅ JSON export/import
-- ✅ Character locking
-- ✅ All other core moves
-
----
-
-## 💡 USAGE TIPS
-
-1. **Save Juice for Big Moments**: Don't spend all your Juice immediately. Save it for critical Strike a Pose moments.
-
-2. **Prolong Effect Strategy**: Create multiple tags, then use Prolong Effect on the most important one.
-
-3. **Downtime Timing**: Use "Prepare for Action" before entering dangerous situations.
-
-4. **Clues vs Juice Trade-off**: When using Deepen Relationship, consider what you need more - information (Clues) or mechanical power (Juice).
-
-5. **Player-Created Tags**: Track which tags you created vs MC gave you. Player tags show your character's growth!
-
----
-
-## 📞 SUPPORT
-
-If you encounter issues:
-1. Check browser console (F12) for error messages
-2. Export your character JSON for backup
-3. Try hard refresh (Ctrl+F5)
-4. Clear browser cache
-5. Check this guide's Troubleshooting section
-
----
-
-## 🎮 HAVE FUN!
-
-The Juice system adds strategic depth while staying true to QUEERZ! rules. Enjoy creating fabulous narrative effects and building your character through Strike a Pose!
-
----
-
-**Version**: 1.0
-**Date**: 2025-11-17
-**Implemented by**: Claude (Anthropic)
+# Spending Juice in the Player Companion
+
+## Try one roll
+
+Select **Strike a Pose**. If an improvement gives this particular move Overdrive, mark it before rolling. On a hit the spending window opens. With 2 Juice, try adding a story tag called *Rooftop shortcut*, then choose **Prolong Effect**. The preview should show an ongoing tag and zero Juice left.
+
+Uncheck a box to change one choice. **Reset choices** clears the upgrades on the selected effect. **Remove** takes the effect and its upgrades out of the preview. Select any planned effect to edit its upgrades, even if two effects have identical names.
+
+**Done Spending Juice** applies the preview once and shares the updated sheet summary with your MC if you are connected. If the total costs too much, change a choice or remove an effect. Nothing in the preview changes the character until you confirm.
+
+## Standard awards
+
+Use the final result to find the row, then use the move's Power to calculate the amount. The higher number wins.
+
+| Strike a Pose result | Juice | Upgrades |
+| --- | --- | --- |
+| 6 or less | 0 | None |
+| 7–9 | Power or 1 | Normally none |
+| 10+ | Power or 2 | 1 per upgrade |
+| 12+ with Overdrive active | Power or 3 | 1 per maximized upgrade |
+
+Rolling 12 without Overdrive uses the regular 10+ row. A guaranteed hit uses the 7–9 row with the effect Power of 3 adjusted by applicable statuses. The six other core moves do not grant Juice by default.
+
+**Prepare for Action** gives 3 Juice. **Deepen Relationship** divides 3 points between Clues and Juice. Use the Juice from the latter for a relationship status. Neither inherits upgrade permission from an earlier roll.
+
+## What a point buys
+
+- Spend 1 Juice per story tag. When a tag matters, choose **+1** if it helps or **−1** if it hinders. Press the same button again to deselect it. A story tag does not grant weakness Growth.
+- Spend 1 per positive status tier. The picker covers tiers 1–4. The group and MC handle exceptional conditions. Select relevant player statuses to apply them. Only the highest help and highest hindrance count.
+- Temporary effects disappear after contributing to a roll. **Prolong Effect** makes an effect ongoing. You can choose it on later relevant actions. Burning an ongoing player story tag for a hit removes it.
+- **Scale Up Effect** increases the group or area by one size factor per point. **Make It Flashier** draws attention. Both appear on the effect for the MC. The table resolves the fictional consequences.
+- In Overdrive on 12+, Prolong can make one effect permanent, Scale can reach any size, and Flashier can draw attention across the City. The player chooses which improvements apply.
+
+The sheet tracks the player's own effects. Coordinate with the MC and recipient for an effect meant for an ally. Only the recipient should count the benefit. The app does not edit another player's character.
+
+## Table choices
+
+**Love Is Versatile** applies when the appropriate Magic tags create story tags. The minimum increases by one and upgrades are allowed even on 7–9. The status picker is hidden for that use.
+
+For other theme or scenario grants, use the tracker’s plus and minus buttons with the MC. Choose the 10+ grant option only if the granting rule says so. The app does not infer theme eligibility, pay tag burns or enforce per-session limits for these manual grants.
+
+The popup limits spending to the current award. As a bookkeeping choice, unused points remain visible on the tracker when you finish. Agree with the MC how to resolve those points. Resetting the dice clears selections without erasing the balance.
+
+Under **Special grants & house rules**, the optional per-character setting restores the previous ordinary-hit awards of 1 on 7–9 or 3 on 10+. It also allows a direct boost of 1 Power per Juice, up to 3 per regular roll. Reset or undo an unused boost for a refund. Changing this setting never changes other characters.
+
+## Rules and verification
+
+See *QUEERZ! Player’s Guide* pp. 36–37 and 49, *Player Moves* p. 2, *Free Demo Game* pp. 21–25, 31 and 33, and *Creator Guide* pp. 53, 57, 65 and 73. The full Player’s Guide clarifies minimum awards and Overdrive beyond the short reference sheet.
+
+The award and cost functions are in `juice.js`. The paired [MC test suite](https://github.com/benwieler-commits/queerz-mc-app/tree/dev/2.2.0-table-sessions/tests) checks the responsive layout, both roll paths, spending, reset, duplicate names, and confirmed effect delivery to the correct table.
