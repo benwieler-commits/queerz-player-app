@@ -1,3 +1,5 @@
+import { resolveJuice, effectCost, reviewJuice, commitJuice } from './juice.js';
+import { activeTable } from './table-session.js';
 // ================================
 // QUEERZ! PLAYER COMPANION V2
 // Complete Game Mechanics System
@@ -5,11 +7,11 @@
 
 import {
     saveCharacterToCloud,
-    applyMcState
+    applyMcState, startPlayerTables
 } from './firebase-config.js';
 
 import {
-    broadcastPlayerToMc, broadcastDiceRoll
+    broadcastPlayerToMc, broadcastDiceRoll, resetBroadcast
 } from './firebase-broadcast.js';
 
 // ================================
@@ -29,7 +31,9 @@ let characterData = {
     themeColor: '#4A7C7E',
     juice: 0,
     pendingJuice: 0,
-    clues: 0, // NEW: Clues tracker
+    juiceHouseRule: false,
+    clues: 0,
+    clueJournal: [],
     characterLocked: false, // NEW: Lock character after creation
     downtimeUnlocked: false, // NEW: MC can unlock Growth/Shade/Release during Downtime
     themes: [
@@ -46,7 +50,6 @@ let characterData = {
     clickedTags: [], // Track clicked tags for current roll
     usedWeakness: false,
     lastRollResult: null, // NEW: Track last roll for Juice spending
-    createdItemsThisRoll: [], // NEW: Track items created during Juice spending
     lastRoll: null, // NEW: Last dice roll for MC broadcast
     activeCombo: null // NEW: Track active combo (stores combo power and move until reset)
 };
@@ -614,6 +617,7 @@ function setupMoveSelection() {
             // Select this one
             icon.classList.add('selected');
             characterData.selectedMove = icon.dataset.move;
+            updatePoseOptions();
 
             // Update display
             const moveName = icon.querySelector('span:last-child').textContent;
@@ -693,14 +697,23 @@ function handleMoveSpecificResult(move, total, power) {
     }
 }
 
+// A move dialog belongs to the sheet and table where the roll happened.
+function afterRoll(show) {
+    const table = activeTable;
+    const roll = characterData.lastRoll;
+    setTimeout(() => {
+        if (activeTable === table && roll === characterData.lastRoll && characterData.lastRollResult) show();
+    }, 500);
+}
+
 // STRIKE A POSE - Juice spending
 function handleStrikeAPoseResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    // Open Juice spending modal after a brief delay
-    setTimeout(() => {
-        openJuiceSpendingModal();
-    }, 500);
+    const roll = characterData.lastRoll;
+    if (!roll?.juiceGained || roll.move !== 'strike-a-pose') return;
+    afterRoll(() => openJuiceSpendingModal(roll.overdrive ? 'Strike a Pose · Overdrive' : 'Strike a Pose',
+        roll.juiceGained, roll));
 }
 
 // SLAY - Upgrade selection
@@ -708,46 +721,38 @@ function handleSlayResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
     const numUpgrades = isSuccess ? 2 : 1;
-    setTimeout(() => {
-        openSlayUpgradesModal(numUpgrades, power);
-    }, 500);
+    afterRoll(() => openSlayUpgradesModal(numUpgrades, power));
 }
 
 // GET A CLUE - Questions and complications
 function handleGetAClueResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    const cluesGained = Math.max(0, power);
+    const cluesGained = Math.max(1, power);
     characterData.clues += cluesGained;
     updateCluesDisplay();
 
-    setTimeout(() => {
-        openGetAClueModal(cluesGained, isPartial);
-    }, 500);
+    afterRoll(() => openGetAClueModal(cluesGained, isPartial));
 }
 
 // TALK IT OUT - Outcomes and complications
 function handleTalkItOutResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    setTimeout(() => {
-        openTalkItOutModal(power, isPartial);
-    }, 500);
+    afterRoll(() => openTalkItOutModal(power, isPartial));
 }
 
 // CARE - Remove statuses/tags
 function handleCareResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    setTimeout(() => {
-        openCareModal(power, isPartial);
-    }, 500);
+    afterRoll(() => openCareModal(power, isPartial));
 }
 
 // RESIST - Simple result display (no modal needed)
 function handleResistResult(isSuccess, isPartial, isMiss, power) {
-    // Results already shown in main roll display
-    // No additional UI needed
+    cue('rollResult').textContent += isSuccess ? ' · No status' :
+        isPartial ? ' · Reduce the incoming tier by one' : ' · Original tier only';
 }
 
 // BE VULNERABLE - Complication display
@@ -764,11 +769,151 @@ function appliedTagNames() {
         if (!match) return key;
         const theme = characterData.themes[match[1]];
         return match[2] === undefined ? theme.weaknessTag : theme.powerTags[match[2]];
-    }).filter(Boolean);
+    }).filter(Boolean).concat(characterData.storyTags.filter(tag => tag.clicked).map(tag => tag.name));
+}
+
+// Keep reactions out of the ordinary dice roller. In particular, a response
+// can come in while the player is allocating Juice from a different move.
+const cue = id => document.getElementById(id);
+let requestedAction = null;
+let currentReflex = null;
+let hiddenReceipt = null;
+const seenCues = new Map();
+function cueKey(kind) {
+    return ['queerz', activeTable.code, activeTable.uid, kind].join('.');
+}
+function readCue(kind) {
+    const key = cueKey(kind);
+    try { return seenCues.get(key) || JSON.parse(localStorage.getItem(key)); }
+    catch { return seenCues.get(key); }
+}
+function rememberCue(kind, data) {
+    const key = cueKey(kind);
+    seenCues.set(key, data);
+    try { localStorage.setItem(key, JSON.stringify(data)); }
+    catch { /* The table's append-only roll key also guards against replay. */ }
+}
+
+function automaticResist(q) {
+    const prior = readCue('reflex');
+    if (prior?.id === q.id) {
+        seenCues.set(cueKey('reflex'), prior);
+        return prior;
+    }
+    const dice = [1, 2].map(() => Math.floor(Math.random() * 6) + 1);
+    const power = Number.isSafeInteger(q.power) ? q.power : 0;
+    const total = dice[0] + dice[1] + power;
+    const tier = total >= 10 ? 0 : total >= 7 ? q.tier - 1 : q.tier;
+    const result = total >= 10 ? 'success' : total >= 7 ? 'partial' : 'miss';
+    const effect = total >= 10 ? 'Avoided' : total >= 7 ? 'Reduced by one tier' : 'Full effect';
+    const resultText = effect + ' · ' + (tier ? q.status + '-' + tier : 'no status');
+    const roll = {
+        id: q.id, requestId: q.id, characterId: q.characterId, characterName: characterData.name,
+        move: 'resist', moveName: 'Automatic Resist', dice, total, power, result, resultText,
+        breakdown: [q.status + '-' + q.tier, q.reason, resultText].filter(Boolean).join(' · '),
+        automatic: true, timestamp: Date.now()
+    };
+    const entry = { id: q.id, roll };
+    rememberCue('reflex', entry);
+    return entry;
+}
+
+async function deliverReflex(entry) {
+    const table = activeTable;
+    if (entry.sent || entry.sending) return;
+    if (entry.failed) {
+        cue('retryReflex').hidden = false;
+        cue('reflexState').textContent = 'Delivery unconfirmed. Check with the MC or resend the same dice.';
+        return;
+    }
+    entry.sending = true;
+    const sent = await broadcastDiceRoll(entry.roll);
+    entry.sending = false;
+    if (activeTable !== table || currentReflex?.id !== entry.id) return;
+    entry.sent = sent;
+    entry.failed = !sent;
+    rememberCue('reflex', entry);
+    cue('retryReflex').hidden = sent;
+    cue('reflexState').textContent = sent ? 'Waiting for MC confirmation.' :
+        'Delivery unconfirmed. Check with the MC or resend the same dice.';
+}
+
+function renderCues({ detail = {} }) {
+    const { prompts, sceneOutcome } = detail;
+    const table = activeTable;
+    const newScene = sceneOutcome?.scene && (cue('sceneResult').textContent !== sceneOutcome.scene ||
+        cue('shiftResult').textContent !== (sceneOutcome.shift || ''));
+    if (newScene) showNotification('MC · ' + sceneOutcome.scene);
+    const lastAction = requestedAction?.id;
+    const match = q => table && q && q.uid === table.uid && q.characterId === characterData.characterId &&
+        characterData.name.trim() && /^[\w-]{1,64}$/.test(q.id);
+    const reaction = prompts?.['reaction_' + table?.uid];
+    const action = prompts?.['action_' + table?.uid];
+    cue('sharedChange').hidden = !sceneOutcome?.scene;
+    cue('sceneResult').textContent = sceneOutcome?.scene || '';
+    cue('shiftResult').textContent = sceneOutcome?.shift || '';
+    cue('shiftLine').hidden = !sceneOutcome?.shift;
+    requestedAction = match(action) && action.state === 'pending' && readCue('action')?.id !== action.id ? action : null;
+    cue('requestedMove').hidden = !requestedAction;
+    if (requestedAction && action.id !== lastAction) showNotification('MC requests ' + getMoveDisplayName(action.move));
+    cue('movePrompt').textContent = requestedAction ?
+        ['MC requests ' + getMoveDisplayName(action.move), action.context].filter(Boolean).join(' · ') : '';
+
+    const visible = match(reaction) && reaction.move === 'resist' && hiddenReceipt !== reaction.id;
+    cue('reflexResult').hidden = !visible;
+    if (!visible) {
+        currentReflex = null;
+        cue('reflexDice').textContent = cue('reflexState').textContent = '';
+        return;
+    }
+    const q = reaction;
+    const confirmed = q.state === 'confirmed';
+    cue('reflexResult').dataset.receipt = q.id;
+    const prior = readCue('reflex');
+    const entry = confirmed ? (prior?.id === q.id ? prior : null) : automaticResist(q);
+    const roll = entry?.roll;
+    const incoming = q.status + '-' + q.tier;
+    const dice = roll ? roll.dice.join(' + ') + ' with Power ' + roll.power + ' = ' : '';
+    cue('reflexDice').textContent = [incoming, dice + (confirmed ? q.total : roll.total), q.reason,
+        confirmed ? q.outcome : roll.resultText,
+        (confirmed ? q.total : roll.total) >= 12 ? 'If Resist has Overdrive, choose a reflection or ongoing tier-1 defense with your MC.' : ''
+    ].filter(Boolean).join(' · ');
+    cue('closeReflex').hidden = !confirmed;
+    cue('retryReflex').hidden = true;
+    cue('reflexState').textContent = confirmed ? 'Confirmed by MC.' : 'Waiting for MC confirmation.';
+    if (currentReflex?.id !== q.id && !confirmed) showNotification('Automatic Resist · ' + roll.resultText);
+    currentReflex = confirmed ? null : entry;
+    if (!confirmed) deliverReflex(entry);
+}
+
+function setupCues() {
+    document.addEventListener('mc-cues', renderCues);
+    cue('retryReflex').onclick = () => {
+        if (!currentReflex) return;
+        currentReflex.failed = false;
+        deliverReflex(currentReflex);
+    };
+    cue('closeReflex').onclick = () => {
+        hiddenReceipt = cue('reflexResult').dataset.receipt;
+        cue('reflexResult').hidden = true;
+    };
+    cue('prepareMove').onclick = () => {
+        if (!requestedAction) return;
+        const icon = Array.from(document.querySelectorAll('.move-icon')).find(i => i.dataset.move === requestedAction.move);
+        icon?.click();
+        icon?.scrollIntoView({ block: 'center' });
+    };
+    cue('openNotebook').onclick = () => openGetAClueModal(null, false);
 }
 
 function recordRoll(dice, total, power, result, resultText, burntTag = null) {
+    const award = resolveJuice(characterData.selectedMove, total, power, {
+        overdrive: juiceEl('poseOverdrive').checked,
+        versatile: juiceEl('poseVersatile').checked,
+        house: characterData.juiceHouseRule
+    });
     const roll = {
+        ...award,
         characterId: characterData.characterId, characterName: characterData.name, move: characterData.selectedMove,
         moveName: getMoveDisplayName(characterData.selectedMove),
         dice, total, power, result, resultText, timestamp: Date.now(),
@@ -779,9 +924,24 @@ function recordRoll(dice, total, power, result, resultText, burntTag = null) {
         statusPower: statusPower()
     };
     characterData.lastRoll = roll;
-    // Firebase supplies the event ID synchronously, before the sheet copy.
+    if (!burntTag) characterData.pendingJuice = 0;
+    characterData.juice += award.juiceGained;
+    updateJuiceDisplay();
+    updatePoseOptions();
+    if (award.juiceGained) {
+        document.getElementById('rollResult').textContent += ` · +${award.juiceGained} Juice`;
+    }
+    // Requests already have a unique event key. Firebase supplies it for free rolls.
+    const table = activeTable;
+    if (!table) return;
+    if (requestedAction && requestedAction.move === roll.move && requestedAction.characterId === roll.characterId) {
+        roll.requestId = roll.id = requestedAction.id;
+        rememberCue('action', { id: roll.id });
+        requestedAction = null;
+        cue('requestedMove').hidden = true;
+    }
     broadcastDiceRoll(roll).then(sent => {
-        if (!sent) showNotification('Roll kept on this sheet. MC delivery could not be confirmed.');
+        if (table === activeTable && !sent) showNotification('Roll kept on this sheet. MC delivery could not be confirmed.');
     });
 }
 
@@ -811,38 +971,15 @@ function setupDiceRoller() {
         // Display result
         let resultClass = '';
         let resultText = '';
-        let juiceGained = 0;
-
-        // Check if Strike a Pose for special Juice rules
-        const isStrikeAPose = characterData.selectedMove === 'strike-a-pose';
-
         if (total >= 10) {
             resultClass = 'success';
             resultText = '🌟 SUCCESS!';
-
-            if (isStrikeAPose) {
-                // Strike a Pose: Gain Juice = Power used, MINIMUM 2
-                juiceGained = Math.max(power, 2);
-            } else {
-                // Normal moves: +3 Juice
-                juiceGained = 3;
-            }
         } else if (total >= 7) {
             resultClass = 'partial';
             resultText = '⚡ PARTIAL SUCCESS!';
-
-            if (isStrikeAPose) {
-                // Strike a Pose: Gain Juice = Power used
-                juiceGained = Math.max(0, power);
-            } else {
-                // Normal moves: +1 Juice
-                juiceGained = 1;
-            }
         } else {
             resultClass = 'miss';
             resultText = '💥 MISS!';
-            juiceGained = 0;
-
         }
 
         markWeaknessGrowth();
@@ -866,25 +1003,12 @@ function setupDiceRoller() {
         };
 
         recordRoll([die1, die2], total, power, resultClass, resultText);
-        characterData.pendingJuice = 0;
 
-        // Add juice
-        characterData.juice += juiceGained;
-        updateJuiceDisplay();
-
-        if (juiceGained > 0) {
-            if (isStrikeAPose) {
-                showNotification(`Strike a Pose! +${juiceGained} Juice (Power: ${power})`);
-            } else {
-                showNotification(`+${juiceGained} Juice!`);
-            }
-        }
-
-        // NOTE: Tags remain clicked until player presses "Reset Dice & Clear Applied Tags"
+        // Theme tags remain clicked until the player presses "Reset Dice & Clear Applied Tags"
         // This allows players to see which tags they used for the roll
 
-        // Remove Temporary MC tags that were clicked
-        removeTemporaryMCTags();
+        // Consume only the temporary effects that contributed to this roll.
+        finishAppliedEffects();
         handleMoveSpecificResult(characterData.selectedMove, total, power);
         if (characterData.name.trim()) broadcastToMc();
         saveToCloud();
@@ -921,6 +1045,11 @@ function setupDiceRoller() {
             }
         });
 
+        characterData.storyTags.forEach((tag, index) => {
+            if (tag.playerCreated && tag.isOngoing && !tag.isTemporary) {
+                availableTags.push({ name: tag.name, type: 'story', index });
+            }
+        });
         if (availableTags.length === 0) {
             alert('❌ No available tags to burn! All tags are already burnt.\n\nUse "Recover All Burnt Tags" during Downtime to recover them.');
             return;
@@ -940,21 +1069,20 @@ function setupDiceRoller() {
 
         const selectedTag = availableTags[tagNum - 1];
 
-        // Burn the tag permanently
-        const theme = characterData.themes[selectedTag.themeIndex];
-        if (selectedTag.type === 'power') {
-            theme.burntPowerTags[selectedTag.tagIndex] = true;
+        if (selectedTag.type === 'story') {
+            // Demo Game p. 25. A burnt ongoing story tag leaves play.
+            characterData.storyTags.splice(selectedTag.index, 1);
         } else {
-            theme.burntWeakness = true;
+            const theme = characterData.themes[selectedTag.themeIndex];
+            if (selectedTag.type === 'power') theme.burntPowerTags[selectedTag.tagIndex] = true;
+            else theme.burntWeakness = true;
+            characterData.burntTags.push({
+                type: selectedTag.type,
+                themeIndex: selectedTag.themeIndex,
+                tagIndex: selectedTag.type === 'power' ? selectedTag.tagIndex : null,
+                name: selectedTag.name
+            });
         }
-
-        // Add to burnt tags list
-        characterData.burntTags.push({
-            type: selectedTag.type,
-            themeIndex: selectedTag.themeIndex,
-            tagIndex: selectedTag.type === 'power' ? selectedTag.tagIndex : null,
-            name: selectedTag.name
-        });
 
         // Demo Game p. 22: the total is fixed at 7. Only statuses modify
         // the effect Power of 3. No dice, clicked power tags or combos.
@@ -980,8 +1108,6 @@ function setupDiceRoller() {
         };
 
         recordRoll([], finalTotal, finalPower, 'partial', '🔥 GUARANTEED HIT!', selectedTag.name);
-        characterData.juice += characterData.selectedMove === 'strike-a-pose' ? Math.max(0, finalPower) : 1;
-        updateJuiceDisplay();
 
         showNotification(`🔥 Tag Burned: ${selectedTag.name}`);
 
@@ -989,9 +1115,9 @@ function setupDiceRoller() {
         updateAllThemes();
         updateBurntTagsDisplay();
 
-        // A burn replaces the normal tag selection.
+        // The other story tags do not affect a guaranteed hit.
+        finishAppliedEffects(true);
         clearAppliedTags();
-        removeTemporaryMCTags();
         handleMoveSpecificResult(characterData.selectedMove, finalTotal, finalPower);
         if (characterData.name.trim()) broadcastToMc();
         saveToCloud();
@@ -1018,10 +1144,7 @@ function handleMoveRoll(rollTotal, power, selectedMove) {
                 displaySlayResult(rollTotal, power);
                 break;
             case 'strike-a-pose':
-                // Strike a Pose opens Juice spending modal on hit
-                if (rollTotal >= 7) {
-                    openJuiceSpendingModal();
-                }
+                if (rollTotal >= 7) handleStrikeAPoseResult(rollTotal >= 10, rollTotal < 10, false, power);
                 break;
             case 'get-a-clue':
                 displayGetAClueResult(rollTotal, power);
@@ -1061,7 +1184,7 @@ function displaySlayResult(rollTotal, power) {
 function displayGetAClueResult(rollTotal, power) {
     if (rollTotal >= 7) {
         // Generate Clues = Power
-        const cluesGained = Math.max(0, power);
+        const cluesGained = Math.max(1, power);
         characterData.clues += cluesGained;
         updateCluesDisplay();
 
@@ -1215,93 +1338,54 @@ window.applyBeVulnerableComplication = function(complicationType) {
  * GET A CLUE MODAL
  */
 function openGetAClueModal(cluesGained, hasComplications) {
-    const modal = document.getElementById('getAClueModal');
-    const cluesCount = document.getElementById('getAClueCluesCount');
-    const cluesRemaining = document.getElementById('getAClueCluesRemaining');
-    const complicationsSection = document.getElementById('getAClueComplications');
-    const questionInput = document.getElementById('clueQuestionInput');
-    const questionsList = document.getElementById('clueQuestionsList');
-
-    cluesCount.textContent = cluesGained;
-    cluesRemaining.textContent = characterData.clues;
-
-    // Show/hide complications
-    if (hasComplications) {
-        complicationsSection.style.display = 'block';
-    } else {
-        complicationsSection.style.display = 'none';
-    }
-
-    // Clear previous questions
-    questionInput.value = '';
-    questionsList.innerHTML = '<p class="empty-message">No questions asked yet</p>';
-
-    // Track questions asked this roll
-    if (!characterData.currentClueQuestions) {
-        characterData.currentClueQuestions = [];
-    }
-
-    modal.classList.remove('hidden');
+    const earned = cue('getAClueCluesCount');
+    earned.parentElement.hidden = cluesGained === null;
+    earned.textContent = cluesGained ?? 0;
+    cue('getAClueCluesRemaining').textContent = characterData.clues;
+    cue('getAClueComplications').style.display = hasComplications ? 'block' : 'none';
+    cue('clueQuestionInput').value = '';
+    updateClueQuestionsList();
+    cue('getAClueModal').classList.remove('hidden');
 }
 
 function closeGetAClueModal() {
-    document.getElementById('getAClueModal').classList.add('hidden');
-    characterData.currentClueQuestions = [];
+    cue('getAClueModal').classList.add('hidden');
 }
 
 function askClueQuestion() {
-    const questionInput = document.getElementById('clueQuestionInput');
-    const question = questionInput.value.trim();
-
-    if (!question) {
-        alert('Please enter a question!');
-        return;
-    }
-
-    if (characterData.clues < 1) {
-        alert('Not enough Clues! You need 1 Clue per question.');
-        return;
-    }
-
-    // Deduct Clue
+    const input = cue('clueQuestionInput');
+    const question = input.value.trim();
+    if (!question) return alert('Enter a question first.');
+    if (characterData.clues < 1) return alert('Each question costs one Clue.');
     characterData.clues--;
+    characterData.clueJournal.unshift({ question, answer: '' });
+    input.value = '';
     updateCluesDisplay();
-    document.getElementById('getAClueCluesRemaining').textContent = characterData.clues;
-
-    // Track question
-    if (!characterData.currentClueQuestions) {
-        characterData.currentClueQuestions = [];
-    }
-    characterData.currentClueQuestions.push(question);
-
-    // Update questions list
     updateClueQuestionsList();
-
-    // Clear input
-    questionInput.value = '';
-
-    showNotification(`Question asked: "${question}" (1 Clue spent)`);
+    showNotification('1 Clue spent. Ask the table and jot down the answer.');
     saveToCloud();
 }
 
 function updateClueQuestionsList() {
-    const questionsList = document.getElementById('clueQuestionsList');
-
-    if (!characterData.currentClueQuestions || characterData.currentClueQuestions.length === 0) {
-        questionsList.innerHTML = '<p class="empty-message">No questions asked yet</p>';
-        return;
+    const list = cue('clueQuestionsList');
+    list.replaceChildren();
+    if (!characterData.clueJournal.length) list.textContent = 'No questions recorded yet.';
+    for (const entry of characterData.clueJournal) {
+        const row = document.createElement('label');
+        row.className = 'clue-note';
+        row.textContent = entry.question;
+        const answer = document.createElement('textarea');
+        answer.rows = 2;
+        answer.maxLength = 1200;
+        answer.placeholder = 'What did you learn?';
+        answer.value = entry.answer;
+        answer.oninput = () => {
+            entry.answer = answer.value;
+            saveToCloud();
+        };
+        row.append(answer);
+        list.append(row);
     }
-
-    questionsList.innerHTML = '';
-    characterData.currentClueQuestions.forEach((q, index) => {
-        const questionDiv = document.createElement('div');
-        questionDiv.className = 'clue-question-item';
-        questionDiv.innerHTML = `
-            <span class="question-number">${index + 1}.</span>
-            <span class="question-text">${escapeHtml(q)}</span>
-        `;
-        questionsList.appendChild(questionDiv);
-    });
 }
 
 window.applyGetAClueComplication = function(complicationType) {
@@ -1665,6 +1749,12 @@ function clearAppliedTags() {
     // Clear clicked/applied tags
     characterData.clickedTags = [];
     characterData.usedWeakness = false;
+    for (const effect of [...characterData.currentStatuses, ...characterData.storyTags]) {
+        effect.clicked = false;
+        if (effect.excluded) effect.excluded = false;
+    }
+    updateStatusTagsDisplay();
+    updateStoryTagsDisplay();
 
     // Remove "applied" class from all tags
     document.querySelectorAll('.tag-item.applied, .weakness-input.applied').forEach(el => {
@@ -1674,53 +1764,44 @@ function clearAppliedTags() {
     updatePowerDisplay();
 }
 
-// Helper function to remove temporary MC tags
-function removeTemporaryMCTags() {
-    const removedTags = [];
-
-    // Remove temporary status tags
-    characterData.currentStatuses = characterData.currentStatuses.filter(status => {
-        if (status.isTemporary && status.clicked) {
-            removedTags.push(status.name);
-            return false;
+// Use only the strongest relevant help and hindrance (Demo Game p. 21).
+// Prefer ongoing effects on a tie so a temporary one is not wasted.
+function relevantStatuses() {
+    const best = new Map();
+    for (const status of characterData.currentStatuses) {
+        if (status.excluded || ((status.isTemporary || status.playerCreated) && !status.clicked)) continue;
+        const value = Number(status.modifier ?? (status.positive ? status.tier : -status.tier));
+        if (!Number.isFinite(value) || !value) continue;
+        const sign = Math.sign(value);
+        const prior = best.get(sign);
+        if (!prior || Math.abs(value) > Math.abs(prior.value) ||
+            (value === prior.value && prior.status.isTemporary && !status.isTemporary)) {
+            best.set(sign, { status, value });
         }
-        return true;
-    });
-
-    // Remove temporary story tags
-    characterData.storyTags = characterData.storyTags.filter(tag => {
-        if (tag.isTemporary && tag.clicked) {
-            removedTags.push(tag.name);
-            return false;
-        }
-        return true;
-    });
-
-    if (removedTags.length > 0) {
-        console.log('📤 Broadcasting removed Temporary tags to MC:', removedTags);
-        broadcastTemporaryTagRemoval(removedTags);
-        showNotification(`Removed MC Tags: ${removedTags.join(', ')}`);
     }
+    return Array.from(best.values());
+}
 
-    // Update displays
+function statusPower() {
+    return relevantStatuses().reduce((sum, entry) => sum + entry.value, 0);
+}
+
+function finishAppliedEffects(burn = false) {
+    const used = new Set(relevantStatuses().map(entry => entry.status));
+    characterData.currentStatuses = characterData.currentStatuses.filter(status =>
+        !status.isTemporary || !used.has(status));
+    characterData.storyTags = characterData.storyTags.filter(tag =>
+        burn || !tag.isTemporary || !tag.clicked);
+    // The next action may have different fictional circumstances.
+    for (const effect of [...characterData.currentStatuses, ...characterData.storyTags]) {
+        effect.clicked = false;
+        if (effect.excluded) effect.excluded = false;
+    }
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
     updatePowerDisplay();
 }
 
-// The strongest relevant help and hindrance apply once each (Demo p. 21).
-// Legacy statuses may have a signed modifier or only a tier.
-function statusPower() {
-    let help = 0;
-    let hindrance = 0;
-    for (const status of characterData.currentStatuses) {
-        if (status.isTemporary && !status.clicked) continue;
-        const modifier = Number(status.modifier ?? (status.positive ? status.tier : -status.tier)) || 0;
-        help = Math.max(help, modifier);
-        hindrance = Math.min(hindrance, modifier);
-    }
-    return help + hindrance;
-}
 
 function calculateTotalPower() {
     let power = 0;
@@ -1746,14 +1827,14 @@ function calculateTotalPower() {
         breakdown.push('Statuses ' + (modifier > 0 ? '+' : '') + modifier);
     }
     for (const tag of characterData.storyTags) {
-        if ((tag.isOngoing || (tag.isTemporary && tag.clicked)) && tag.modifier) {
-            power += Number(tag.modifier);
-            breakdown.push(tag.name + ' ' + tag.modifier);
-        }
+        if (!tag.clicked) continue;
+        const delta = tag.modifier < 0 ? -1 : 1;
+        power += delta;
+        breakdown.push(tag.name + (delta < 0 ? ' −1' : ' +1'));
     }
-    if (characterData.pendingJuice) {
+    if (characterData.juiceHouseRule && characterData.pendingJuice) {
         power += characterData.pendingJuice;
-        breakdown.push('Juice +' + characterData.pendingJuice);
+        breakdown.push('House rule · Juice +' + characterData.pendingJuice);
     }
 
     // Add active combo power if a combo is being used
@@ -1780,6 +1861,7 @@ function updatePowerBreakdown(breakdownText) {
 }
 
 function resetDiceRoll() {
+    characterData.lastRollResult = null;
     // Clear applied tags (NOT burnt tags - those persist)
     clearAppliedTags();
 
@@ -1788,9 +1870,9 @@ function resetDiceRoll() {
     // Clear active combo
     characterData.activeCombo = null;
 
-    // Clear unused juice
-    characterData.juice = 0;
-    characterData.pendingJuice = 0;
+    // Reset a selection without losing Juice that has not affected a roll.
+    refundJuiceBoost();
+    updatePoseOptions();
     updateJuiceDisplay();
 
     // Reset UI
@@ -1828,58 +1910,69 @@ function markWeaknessGrowth() {
 // JUICE SYSTEM
 // ================================
 
+function updatePoseOptions() {
+    juiceEl('poseOptions').hidden = characterData.selectedMove !== 'strike-a-pose';
+    juiceEl('poseOverdrive').checked = false;
+    juiceEl('poseVersatile').checked = false;
+}
+
+function refundJuiceBoost() {
+    characterData.juice += characterData.pendingJuice;
+    characterData.pendingJuice = 0;
+}
+
 function setupJuiceTracker() {
-    const juiceUp = document.getElementById('juiceUp');
-    const juiceDown = document.getElementById('juiceDown');
-    const spendJuiceBtn = document.getElementById('spendJuiceBtn');
-    const useComboBtn = document.getElementById('useComboBtn');
-
-    juiceUp.addEventListener('click', () => {
-        characterData.juice++;
+    function refresh() {
         updateJuiceDisplay();
+        updatePowerDisplay();
         saveToCloud();
-    });
-
-    juiceDown.addEventListener('click', () => {
-        if (characterData.juice > 0) {
-            characterData.juice--;
-            updateJuiceDisplay();
-            saveToCloud();
-        }
-    });
-
-    spendJuiceBtn.addEventListener('click', () => {
-        if (characterData.juice > 0) {
-            const spend = Math.min(characterData.juice, 3);
-            characterData.pendingJuice += spend;
-            characterData.juice -= spend;
-            updatePowerDisplay();
-            updateJuiceDisplay();
-            showNotification(`Spent ${spend} Juice for +${spend} Power!`);
-            saveToCloud();
-        }
-    });
-
-    useComboBtn.addEventListener('click', () => {
-        alert('Scroll down to the Tag Combos section to select and activate a combo!');
-    });
-
+    }
+    juiceEl('juiceUp').onclick = () => {
+        characterData.juice++;
+        refresh();
+    };
+    juiceEl('juiceDown').onclick = () => {
+        if (characterData.juice > 0) characterData.juice--;
+        refresh();
+    };
+    juiceEl('spendJuiceBtn').onclick = () => {
+        const grant = juiceEl('specialJuiceGrant');
+        openJuiceSpendingModal('Spend Juice', characterData.juice, { canUpgrade: grant.checked });
+        grant.checked = false;
+    };
+    juiceEl('juiceHouseRule').onchange = event => {
+        characterData.juiceHouseRule = event.target.checked;
+        if (!characterData.juiceHouseRule) refundJuiceBoost();
+        refresh();
+    };
+    juiceEl('boostWithJuice').onclick = () => {
+        if (!characterData.juiceHouseRule || characterData.juice < 1 || characterData.pendingJuice >= 3) return;
+        characterData.pendingJuice++;
+        characterData.juice--;
+        refresh();
+    };
+    juiceEl('refundBoost').onclick = () => {
+        refundJuiceBoost();
+        refresh();
+    };
+    juiceEl('useComboBtn').onclick = () => alert('Scroll down to the Tag Combos section to select and activate a combo!');
     updateJuiceDisplay();
 }
 
 function updateJuiceDisplay() {
-    document.getElementById('juiceCount').textContent = characterData.juice;
-
-    const spendBtn = document.getElementById('spendJuiceBtn');
-    const comboBtn = document.getElementById('useComboBtn');
-
-    spendBtn.disabled = characterData.juice === 0;
-    // Combos no longer require Juice - they only burn tags
-    comboBtn.disabled = false;
+    const { juice, juiceHouseRule, pendingJuice } = characterData;
+    juiceEl('juiceCount').textContent = juice;
+    juiceEl('juiceDown').disabled = juice === 0;
+    juiceEl('spendJuiceBtn').disabled = juice === 0;
+    juiceEl('juiceHouseRule').checked = juiceHouseRule;
+    juiceEl('boostWithJuice').hidden = !juiceHouseRule;
+    juiceEl('boostWithJuice').disabled = juice === 0 || pendingJuice >= 3;
+    juiceEl('refundBoost').hidden = !pendingJuice;
+    juiceEl('refundBoost').textContent = `Undo +${pendingJuice} Power boost`;
 }
 
 // ================================
-// COMBO SYSTEM
+// TAG COMBOS
 // ================================
 
 // Store reference to tag population function for use in loadCharacterToUI
@@ -2148,6 +2241,7 @@ function updateCombosDisplay() {
                 // If a core move is specified, auto-select it
                 if (combo.coreMove) {
                     characterData.selectedMove = getMoveIdFromName(combo.coreMove);
+                    updatePoseOptions();
                     // Update UI to show selected move
                     document.querySelectorAll('.move-icon').forEach(icon => {
                         icon.classList.remove('selected');
@@ -2237,7 +2331,12 @@ function handleMCTagUpdate(event) {
                 ? (status ? parseTagFromMC(tag) : { name: tag, modifier: 0, isOngoing: true })
                 : tag;
             if (!parsed.name) continue;
-            local.push({ ...parsed, mcCreated: true, clicked: false });
+            const previous = existing.find(item => item.mcCreated && item.name === parsed.name &&
+                (!status || item.modifier === parsed.modifier));
+            const effect = { ...parsed, mcCreated: true, clicked: previous?.clicked ?? false };
+            if (status) effect.excluded = previous?.excluded ?? false;
+            else if (previous?.clicked) effect.modifier = previous.modifier;
+            local.push(effect);
         }
         return local;
     }
@@ -2250,34 +2349,9 @@ function handleMCTagUpdate(event) {
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
     updatePowerDisplay();
-    if (statusTags?.length) highlightResistMove();
-    saveToCloud();
+    if (!event.detail.reset) saveToCloud();
 }
 
-/**
- * Highlight the Resist move icon when MC sends a status
- */
-function highlightResistMove() {
-    const resistIcon = document.querySelector('.move-icon[data-move="resist"]');
-    if (resistIcon) {
-        resistIcon.classList.add('resist-ready');
-
-        // Auto-remove after 30 seconds
-        setTimeout(() => {
-            resistIcon.classList.remove('resist-ready');
-        }, 30000);
-    }
-}
-
-// ================================
-// STATUS CATEGORIZATION
-// ================================
-
-/**
- * Categorizes a status by its name (positive, negative, or story tag)
- * @param {string} statusName - The name of the status (without tier number)
- * @returns {string} - 'positive', 'negative', or 'story'
- */
 function categorizeStatus(statusName) {
     // Normalize the name: lowercase and remove tier numbers (e.g., "Guilty-2" → "guilty")
     const baseName = statusName.toLowerCase().split('-')[0].trim();
@@ -2392,7 +2466,7 @@ function updateStatusTagsDisplay() {
  * @returns {HTMLElement} - The pill element
  */
 function createStatusPill(status, category) {
-    const pill = document.createElement('span');
+    const pill = document.createElement('button');
 
     // Base classes
     let pillClasses = ['tag-pill', `status-${category}`];
@@ -2404,92 +2478,71 @@ function createStatusPill(status, category) {
         pillClasses.push('mc-created');
     }
 
-    // Determine if tag is Temporary or Ongoing
-    if (status.isTemporary) {
-        pillClasses.push('temporary-tag');
-        if (status.clicked) pillClasses.push('clicked');
-        pill.style.cursor = 'pointer';
-        pill.title = 'Click to apply to next roll (will be removed after rolling)';
-
-        // Make clickable for Temporary tags
-        pill.addEventListener('click', () => {
-            status.clicked = !status.clicked;
-            updateStatusTagsDisplay();
-            updatePowerDisplay();
-        });
-    } else if (status.isOngoing) {
-        pillClasses.push('ongoing-tag');
-        pill.title = 'Ongoing - automatically applied to all rolls';
-    }
-
+    if (status.isTemporary) pillClasses.push('temporary-tag');
+    if (status.isOngoing) pillClasses.push('ongoing-tag');
+    const passive = !status.isTemporary && !status.playerCreated;
+    const selected = () => passive ? !status.excluded : !!status.clicked;
+    pill.type = 'button';
+    pill.setAttribute('aria-pressed', String(selected()));
+    pill.title = 'Select if this status affects your action';
+    pill.onclick = () => {
+        if (passive) status.excluded = !status.excluded;
+        else status.clicked = !status.clicked;
+        pill.setAttribute('aria-pressed', String(selected()));
+        updatePowerDisplay();
+    };
     pill.className = pillClasses.join(' ');
 
     const modifierStr = status.modifier
         ? `(${status.modifier > 0 ? '+' : ''}${status.modifier})`
         : (status.tier ? `(${status.positive ? '+' : '-'}${status.tier})` : '');
-    const typeStr = status.isTemporary ? ' Temporary' : (status.isOngoing ? ' Ongoing' : '');
 
-    pill.textContent = `${status.name} ${modifierStr}${typeStr}`;
+    pill.textContent = `${status.name} ${modifierStr}${effectDescription(status)}`;
     return pill;
+}
+
+function effectDescription(item) {
+    const duration = item.isPermanent ? 'Permanent' : item.isTemporary ? 'Temporary' :
+        item.isOngoing || item.ongoing ? 'Ongoing' : '';
+    const scale = item.scale === 'any' ? 'Any size' : item.scale ? 'Scale +' + item.scale : '';
+    const flashy = item.flashy === 'city' ? 'City spotlight' : item.flashy ? 'Flashy' : '';
+    return [duration, scale, flashy].filter(Boolean).map(label => ' · ' + label).join('');
 }
 
 function updateStoryTagsDisplay() {
     const storyList = document.getElementById('storyTagList');
-    if (!storyList) {
-        console.error('❌ storyTagList element not found!');
+    storyList.replaceChildren();
+    if (!characterData.storyTags.length) {
+        storyList.innerHTML = '<p class="empty-message">No story tags yet</p>';
         return;
     }
-
-    console.log('🔄 Updating story tags display. Count:', characterData.storyTags.length);
-    storyList.innerHTML = '';
-
-    if (characterData.storyTags.length === 0) {
-        storyList.innerHTML = '<p style="color: var(--text-secondary); text-align: center;">No story tags yet</p>';
-        return;
-    }
-
-    characterData.storyTags.forEach((tag, index) => {
-        console.log(`  Rendering story tag #${index}:`, tag);
+    for (const tag of characterData.storyTags) {
         const pill = document.createElement('span');
-
-        // Base class
-        let pillClasses = ['tag-pill'];
-
-        // Add source class (MC vs player-created)
-        if (tag.playerCreated) {
-            pillClasses.push('player-created');
-        } else {
-            pillClasses.push('mc-created');
-        }
-
-        // Determine if tag is Temporary or Ongoing
-        if (tag.isTemporary) {
-            pillClasses.push('temporary-tag');
-            if (tag.clicked) pillClasses.push('clicked');
-            pill.style.cursor = 'pointer';
-            pill.title = 'Click to apply to next roll (will be removed after rolling)';
-
-            pill.addEventListener('click', () => {
-                tag.clicked = !tag.clicked;
-                updateStoryTagsDisplay();
+        pill.className = 'tag-pill story-choice ' + (tag.playerCreated ? 'player-created' : 'mc-created') +
+            (tag.isTemporary ? ' temporary-tag' : ' ongoing-tag');
+        const title = document.createElement('span');
+        title.textContent = tag.name + effectDescription(tag);
+        pill.appendChild(title);
+        for (const delta of [1, -1]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = delta === 1 ? '+1' : '−1';
+            button.setAttribute('aria-label', tag.name + (delta === 1 ? ' helps' : ' hinders'));
+            button.setAttribute('aria-pressed', String(!!tag.clicked && tag.modifier === delta));
+            button.onclick = () => {
+                tag.clicked = !(tag.clicked && tag.modifier === delta);
+                tag.modifier = tag.clicked ? delta : 0;
+                for (const other of pill.querySelectorAll('button')) {
+                    other.setAttribute('aria-pressed', String(tag.clicked && other === button));
+                }
                 updatePowerDisplay();
-            });
-        } else if (tag.isOngoing) {
-            pillClasses.push('ongoing-tag');
-            pill.title = 'Ongoing - automatically applied to all rolls';
+            };
+            pill.appendChild(button);
         }
-
-        pill.className = pillClasses.join(' ');
-
-        const modifierStr = tag.modifier ? `(${tag.modifier > 0 ? '+' : ''}${tag.modifier})` : '';
-        const typeStr = tag.isTemporary ? ' Temporary' : (tag.isOngoing ? ' Ongoing' : (tag.ongoing ? ' (Ongoing)' : ''));
-
-        pill.textContent = `${tag.name}${modifierStr}${typeStr}`;
         storyList.appendChild(pill);
-    });
-
-    console.log('✅ Story tags display updated');
+    }
 }
+
 
 // ================================
 // PORTRAIT TOGGLE
@@ -2700,6 +2753,21 @@ function readCharacter(source) {
     for (const field of ['juice', 'clues', 'pendingJuice']) {
         if (!Number.isFinite(sheet[field]) || sheet[field] < 0) sheet[field] = 0;
     }
+    sheet.clues = Math.floor(sheet.clues);
+    if (!Array.isArray(sheet.clueJournal)) sheet.clueJournal = [];
+    sheet.clueJournal = sheet.clueJournal.filter(q => typeof q?.question === 'string')
+        .map(q => ({ question: q.question, answer: typeof q.answer === 'string' ? q.answer : '' }));
+    if (Array.isArray(raw.currentClueQuestions)) {
+        for (const question of raw.currentClueQuestions) {
+            if (typeof question === 'string') sheet.clueJournal.push({ question, answer: '' });
+        }
+    }
+    delete sheet.currentClueQuestions;
+    // Older exports may contain a queued house-rule spend but no preference.
+    sheet.juiceHouseRule = sheet.juiceHouseRule === true;
+    sheet.juice = Math.floor(sheet.juice) + Math.floor(sheet.pendingJuice);
+    sheet.pendingJuice = 0;
+    delete sheet.createdItemsThisRoll;
     sheet.themes = themes.map((t, index) => {
         if (!t || Object.prototype.hasOwnProperty.call(t, '__proto__') || !Array.isArray(t.powerTags) || t.powerTags.some(tag => typeof tag !== 'string')) {
             throw new Error('Check power tags in theme ' + (index + 1));
@@ -2725,9 +2793,9 @@ function readCharacter(source) {
             throw new Error('Invalid ' + field);
         }
     }
-    sheet.currentStatuses = sheet.currentStatuses.map(item =>
+    sheet.currentStatuses = sheet.currentStatuses.filter(item => !item.mcCreated).map(item =>
         typeof item === 'string' ? parseTagFromMC(item) : item);
-    sheet.storyTags = sheet.storyTags.map(item =>
+    sheet.storyTags = sheet.storyTags.filter(item => !item.mcCreated).map(item =>
         typeof item === 'string' ? { name: item, isOngoing: true } : item);
     if ([...sheet.currentStatuses, ...sheet.storyTags].some(tag => typeof tag.name !== 'string')) {
         throw new Error('Invalid status or story tag.');
@@ -2742,6 +2810,7 @@ function readCharacter(source) {
     });
     if (sheet.burntTags.some(tag => !sheet.themes[tag.themeIndex])) throw new Error('Invalid burnt tag.');
     // Loading an export must never publish the old roll as a new action.
+    for (const effect of [...sheet.storyTags, ...sheet.currentStatuses]) effect.clicked = false;
     sheet.lastRoll = null;
     sheet.lastRollResult = null;
     sheet.selectedMove = null;
@@ -2753,6 +2822,10 @@ function readCharacter(source) {
 }
 
 function replaceSheet(sheet) {
+    dismissJuiceDraft();
+    closeGetAClueModal();
+    cue('clueQuestionsList').replaceChildren();
+    renderCues({});
     // Theme editor handlers are bound to these four objects. Keep their
     // identities across loads so the next edit actually reaches the export.
     const bound = characterData.themes;
@@ -2776,6 +2849,7 @@ function openSheet(text) {
         throw error;
     }
     clearTimeout(saveTimeout);
+    if (activeTable && characterData.name.trim()) broadcastToMc();
 }
 
 function setupDeviceSheets() {
@@ -2833,7 +2907,9 @@ function setupFileHandling() {
         const file = e.target.files[0];
         if (file) {
             const reader = new FileReader();
+            const table = activeTable;
             reader.onload = (event) => {
+                if (table !== activeTable) return showNotification('Table changed. Open the sheet again to share it here.');
                 try {
                     openSheet(event.target.result);
                     uploadInput.value = '';
@@ -2883,6 +2959,8 @@ function loadCharacterToUI() {
     }
 
     // Juice
+    updatePoseOptions();
+    juiceEl('specialJuiceGrant').checked = false;
     updateJuiceDisplay();
 
     // Clues (NEW)
@@ -2949,12 +3027,14 @@ function loadCharacterToUI() {
 let saveTimeout = null;
 function saveToCloud() {
     clearTimeout(saveTimeout);
+    const table = activeTable;
+    const uid = window.currentUserId;
     saveTimeout = setTimeout(() => {
         if (!characterData.name.trim()) return;
-        if (localStorage.getItem('disableCloudSave') === 'false') {
+        if (uid && uid === window.currentUserId && localStorage.getItem('disableCloudSave') === 'false') {
             saveCharacterToCloud(characterData);
         }
-        broadcastToMc();
+        if (table && activeTable === table) broadcastToMc();
     }, 1000);
 }
 
@@ -2962,34 +3042,19 @@ function broadcastToMc() {
     return broadcastPlayerToMc(characterData);
 }
 
-/**
- * Broadcast temporary tag removal to MC
- */
-function broadcastTemporaryTagRemoval(removedTags) {
-    // Send a simple notification to MC about removed tags
-    // Don't try to update the full character state
-    console.log('📤 Notifying MC about removed tags:', removedTags);
-
-    // The MC should handle tag removal on their side
-    // For now, we'll just log it - the MC will see the tags are gone
-    // when the player broadcasts their normal character update
-
-    // Trigger a character save which will broadcast the updated state
-    saveToCloud();
-}
-
-// ================================
-// UI HELPERS
-// ================================
-
+// Local notifications
 function showNotification(message) {
     const notification = document.createElement('div');
     notification.style.cssText = `
         position: fixed;
         top: 20px;
         right: 20px;
-        background: var(--success-green);
-        color: white;
+        background: #163247;
+        color: #fff;
+        border: 1px solid #9adfd9;
+        max-width: min(430px, calc(100vw - 40px));
+        overflow-wrap: anywhere;
+        pointer-events: none;
         padding: 15px 25px;
         border-radius: 10px;
         font-weight: bold;
@@ -3009,249 +3074,167 @@ function showNotification(message) {
 // JUICE SPENDING MODAL (NEW)
 // ================================
 
-function openJuiceSpendingModal() {
-    const modal = document.getElementById('juiceSpendingModal');
-    const modalJuiceCount = document.getElementById('modalJuiceCount');
-    const specialUpgrades = document.getElementById('specialUpgrades');
+// Spending is a preview until Done. Never put unfinished choices on the
+// character, in an export, or in the MC's live roster.
+let juiceDraft = null;
+const juiceEl = id => document.getElementById(id);
+const upgradeFields = ['prolongEffect', 'scaleUpEffect', 'makeFlashier'];
 
-    // Reset created items list
-    characterData.createdItemsThisRoll = [];
-    updateCreatedItemsList();
-
-    // Update available Juice display
-    modalJuiceCount.textContent = characterData.juice;
-
-    // Show special upgrades only on 10+
-    if (characterData.lastRollResult && characterData.lastRollResult.success) {
-        specialUpgrades.style.display = 'block';
-    } else {
-        specialUpgrades.style.display = 'none';
-    }
-
-    // Reset upgrade checkboxes
-    document.getElementById('prolongEffect').checked = false;
-    document.getElementById('scaleUpEffect').checked = false;
-    document.getElementById('makeFlashier').checked = false;
-
-    // Show modal
+function openJuiceSpendingModal(source, budget, options = {}) {
+    if (juiceDraft || budget <= 0) return;
+    juiceDraft = { budget, items: [], selected: null, statusOnly: !!options.statusOnly, tagsOnly: !!options.versatile,
+        canUpgrade: !!options.canUpgrade, overdrive: !!options.overdrive };
+    juiceEl('juiceTitle').textContent = source;
+    juiceEl('juiceContext').textContent = `${budget} Juice for this action. You can edit your choices until you press Done. Unspent Juice stays on the tracker.`;
+    juiceEl('newStoryTagName').value = '';
+    juiceEl('newStatusName').value = '';
+    juiceEl('statusTier').value = '1';
+    juiceEl('storyPurchase').hidden = !!options.statusOnly;
+    juiceEl('statusPurchase').hidden = !!options.versatile;
+    juiceEl('specialUpgrades').hidden = !juiceDraft.canUpgrade;
+    juiceEl('prolongHint').textContent = options.overdrive
+        ? 'Make this effect permanent. You can have one permanent effect at a time.'
+        : 'Keep the effect in play after its first use.';
+    juiceEl('scaleHint').textContent = options.overdrive
+        ? 'Choose a group or area of any size.' : 'Reach a larger group or area.';
+    juiceEl('flashyHint').textContent = options.overdrive
+        ? 'Draw attention from anyone in the City.' : 'Keep everyone’s attention on you.';
+    renderJuiceDraft();
+    const modal = juiceEl('juiceSpendingModal');
     modal.classList.remove('hidden');
+    modal.showModal();
+    modal.querySelector('.juice-modal-content').scrollTop = 0;
+}
+
+function dismissJuiceDraft() {
+    juiceDraft = null;
+    const modal = juiceEl('juiceSpendingModal');
+    modal.close();
+    modal.classList.add('hidden');
 }
 
 function closeJuiceSpendingModal() {
-    const modal = document.getElementById('juiceSpendingModal');
-    modal.classList.add('hidden');
-
-    // Clear input fields
-    document.getElementById('newStoryTagName').value = '';
-    document.getElementById('newStatusName').value = '';
-    document.getElementById('statusTier').value = '1';
-
-    // Reset created items
-    characterData.createdItemsThisRoll = [];
-
-    // Save state
-    saveToCloud();
-}
-
-function createStoryTagFromJuice() {
-    const tagName = document.getElementById('newStoryTagName').value.trim();
-
-    if (!tagName) {
-        alert('Please enter a tag name!');
-        return;
-    }
-
-    if (characterData.juice < 1) {
-        alert('Not enough Juice! Story tags cost 1 Juice each.');
-        return;
-    }
-
-    // Deduct Juice
-    characterData.juice -= 1;
+    if (!juiceDraft || !commitJuice(juiceDraft, characterData)) return;
+    dismissJuiceDraft();
     updateJuiceDisplay();
-    document.getElementById('modalJuiceCount').textContent = characterData.juice;
-
-    // Create story tag (default to temporary)
-    const newTag = {
-        name: tagName,
-        modifier: 0,
-        isTemporary: true,
-        isOngoing: false,
-        clicked: false,
-        playerCreated: true // Mark as player-created
-    };
-
-    characterData.storyTags.push(newTag);
-
-    // Track created item
-    characterData.createdItemsThisRoll.push({
-        type: 'Story Tag',
-        name: tagName,
-        duration: 'Temporary'
-    });
-
-    // Clear input
-    document.getElementById('newStoryTagName').value = '';
-
-    // Update displays
-    updateStoryTagsDisplay();
-    updateCreatedItemsList();
-    saveToCloud();
-
-    showNotification(`Created story tag: ${tagName} (1 Juice spent)`);
-}
-
-function createStatusFromJuice() {
-    const statusName = document.getElementById('newStatusName').value.trim();
-    const tier = parseInt(document.getElementById('statusTier').value);
-
-    if (!statusName) {
-        alert('Please enter a status name!');
-        return;
-    }
-
-    if (characterData.juice < tier) {
-        alert(`Not enough Juice! Tier ${tier} status costs ${tier} Juice.`);
-        return;
-    }
-
-    // Deduct Juice
-    characterData.juice -= tier;
-    updateJuiceDisplay();
-    document.getElementById('modalJuiceCount').textContent = characterData.juice;
-
-    // Create status (default to temporary, positive)
-    const newStatus = {
-        name: statusName,
-        modifier: tier,
-        tier: tier,
-        positive: true,
-        isTemporary: true,
-        isOngoing: false,
-        clicked: false,
-        playerCreated: true // Mark as player-created
-    };
-
-    characterData.currentStatuses.push(newStatus);
-
-    // Track created item
-    characterData.createdItemsThisRoll.push({
-        type: `Status (Tier ${tier})`,
-        name: statusName,
-        duration: 'Temporary'
-    });
-
-    // Clear input
-    document.getElementById('newStatusName').value = '';
-    document.getElementById('statusTier').value = '1';
-
-    // Update displays
     updateStatusTagsDisplay();
-    updateCreatedItemsList();
+    updateStoryTagsDisplay();
+    updatePowerDisplay();
     saveToCloud();
-
-    showNotification(`Created status: ${statusName} (${tier} Juice spent)`);
 }
 
-function applyJuiceUpgrades() {
-    const prolongEffect = document.getElementById('prolongEffect').checked;
-    const scaleUpEffect = document.getElementById('scaleUpEffect').checked;
-    const makeFlashier = document.getElementById('makeFlashier').checked;
-
-    let juiceCost = 0;
-    const upgrades = [];
-
-    // Check Prolong Effect
-    if (prolongEffect) {
-        if (characterData.createdItemsThisRoll.length === 0) {
-            alert('You need to create at least one tag or status before using "Prolong Effect"!');
-            document.getElementById('prolongEffect').checked = false;
-            return;
-        }
-        juiceCost += 1;
-        upgrades.push('Prolong Effect');
-
-        // Make last created item ongoing instead of temporary
-        const lastItem = characterData.createdItemsThisRoll[characterData.createdItemsThisRoll.length - 1];
-
-        if (lastItem.type.startsWith('Status')) {
-            // Find and update the status
-            const status = characterData.currentStatuses.find(s => s.name === lastItem.name && s.playerCreated);
-            if (status) {
-                status.isTemporary = false;
-                status.isOngoing = true;
-                lastItem.duration = 'Ongoing';
-            }
-        } else {
-            // Find and update the story tag
-            const tag = characterData.storyTags.find(t => t.name === lastItem.name && t.playerCreated);
-            if (tag) {
-                tag.isTemporary = false;
-                tag.isOngoing = true;
-                lastItem.duration = 'Ongoing';
-            }
-        }
-    }
-
-    // Check Scale Up Effect
-    if (scaleUpEffect) {
-        juiceCost += 1;
-        upgrades.push('Scale Up Effect');
-    }
-
-    // Check Make It Flashier
-    if (makeFlashier) {
-        juiceCost += 1;
-        upgrades.push('Make It Flashier');
-    }
-
-    if (juiceCost > 0) {
-        if (characterData.juice < juiceCost) {
-            alert(`Not enough Juice! These upgrades cost ${juiceCost} Juice total.`);
-            return;
-        }
-
-        // Deduct Juice
-        characterData.juice -= juiceCost;
-        updateJuiceDisplay();
-        document.getElementById('modalJuiceCount').textContent = characterData.juice;
-
-        // Update displays
-        updateStatusTagsDisplay();
-        updateStoryTagsDisplay();
-        updateCreatedItemsList();
-        saveToCloud();
-
-        showNotification(`Applied upgrades: ${upgrades.join(', ')} (${juiceCost} Juice spent)`);
-
-        // Uncheck boxes
-        document.getElementById('prolongEffect').checked = false;
-        document.getElementById('scaleUpEffect').checked = false;
-        document.getElementById('makeFlashier').checked = false;
-    }
-}
-
-function updateCreatedItemsList() {
-    const list = document.getElementById('createdItemsList');
-
-    if (characterData.createdItemsThisRoll.length === 0) {
-        list.innerHTML = '<p class="empty-message">No items created yet</p>';
+function addJuiceEffect(status) {
+    if (!juiceDraft || juiceEl(status ? 'statusPurchase' : 'storyPurchase').hidden) return;
+    const field = juiceEl(status ? 'newStatusName' : 'newStoryTagName');
+    const tier = status ? Number(juiceEl('statusTier').value) : 0;
+    const name = field.value.trim();
+    if (!name) {
+        field.setCustomValidity('Enter a name for this effect.');
+        field.reportValidity();
+        field.setCustomValidity('');
         return;
     }
-
-    list.innerHTML = '';
-    characterData.createdItemsThisRoll.forEach(item => {
-        const itemDiv = document.createElement('div');
-        itemDiv.className = 'created-item';
-        itemDiv.innerHTML = `
-            <div>
-                <span class="created-item-name">${escapeHtml(item.name)}</span>
-                <span class="created-item-type"> - ${escapeHtml(item.type)} (${escapeHtml(item.duration)})</span>
-            </div>
-        `;
-        list.appendChild(itemDiv);
-    });
+    if (status && (!Number.isInteger(tier) || tier < 1 || tier > 4)) return;
+    if ((tier || 1) > reviewJuice(juiceDraft, characterData).remaining) {
+        field.setCustomValidity(`You need ${tier || 1} Juice for that effect. Change your choices first.`);
+        field.reportValidity();
+        field.setCustomValidity('');
+        return;
+    }
+    const item = { name, tier, prolong: false, scale: 0, flashy: false };
+    juiceDraft.items.push(item);
+    juiceDraft.selected = item;
+    field.value = '';
+    juiceEl('statusTier').value = '1';
+    renderJuiceDraft();
 }
+
+function chooseJuiceUpgrades(reset = false) {
+    if (!juiceDraft?.canUpgrade || !juiceDraft.selected) return;
+    const item = juiceDraft.selected;
+    item.prolong = !reset && juiceEl('prolongEffect').checked;
+    item.flashy = !reset && juiceEl('makeFlashier').checked;
+    item.scale = !reset && juiceEl('scaleUpEffect').checked
+        ? Number(juiceEl('scaleCount').value) || 1 : 0;
+    renderJuiceDraft();
+}
+
+function renderJuiceDraft() {
+    const { items, selected, overdrive, canUpgrade } = juiceDraft;
+    const { spent, remaining, error } = reviewJuice(juiceDraft, characterData);
+    juiceEl('modalJuiceCount').textContent = Math.max(0, remaining);
+    juiceEl('juiceSummary').textContent = error || `Spend ${spent} Juice · ${remaining} left from this action`;
+    juiceEl('juiceSummary').classList.toggle('juice-error', !!error);
+    juiceEl('closeJuiceModalBtn').disabled = !!error;
+    const list = juiceEl('createdItemsList');
+    list.replaceChildren();
+    for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'juice-item';
+        const select = document.createElement(canUpgrade ? 'button' : 'div');
+        select.className = 'juice-item-info';
+        const title = document.createElement('strong');
+        title.textContent = item.name;
+        const details = [
+            item.tier ? 'Status ' + item.tier : 'Story tag',
+            item.prolong ? (overdrive ? 'Permanent' : 'Ongoing') : 'Temporary',
+            item.scale && (overdrive ? 'Any size' : 'Scale +' + item.scale),
+            item.flashy && 'Flashy', effectCost(item) + ' Juice'
+        ];
+        select.append(title, details.filter(Boolean).join(' · '));
+        if (canUpgrade) {
+            select.setAttribute('aria-pressed', String(item === selected));
+            select.onclick = () => {
+                juiceDraft.selected = item;
+                renderJuiceDraft();
+                list.querySelector('[aria-pressed="true"]').focus();
+            };
+        }
+        const remove = document.createElement('button');
+        remove.className = 'juice-secondary';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', 'Remove ' + item.name);
+        remove.onclick = () => {
+            items.splice(items.indexOf(item), 1);
+            if (item === selected) juiceDraft.selected = items.at(-1) || null;
+            renderJuiceDraft();
+            (list.querySelector('button') || juiceEl('closeJuiceModalBtn')).focus();
+        };
+        row.append(select, remove);
+        list.appendChild(row);
+    }
+    if (!canUpgrade) return;
+    juiceEl('upgradeTarget').textContent = selected
+        ? `Upgrading “${selected.name}”${items.length > 1 ? '. Select another effect above to edit it.' : ''}${error ? ' ' + error : ''}`
+        : 'Add a story tag or status first.';
+    for (const id of upgradeFields) juiceEl(id).disabled = !selected;
+    juiceEl('prolongEffect').checked = !!selected?.prolong;
+    juiceEl('scaleUpEffect').checked = !!selected?.scale;
+    juiceEl('makeFlashier').checked = !!selected?.flashy;
+    juiceEl('resetJuiceUpgrades').disabled = !selected || !(selected.prolong || selected.scale || selected.flashy);
+    juiceEl('scaleSteps').hidden = !selected?.scale || overdrive || juiceDraft.budget <= 2;
+    const scale = juiceEl('scaleCount');
+    // Bound option creation even if the balance came from a large import.
+    const max = Math.min(juiceDraft.budget - 1, Math.max(12, (selected?.scale || 1) + 1));
+    scale.replaceChildren();
+    for (let i = 1; i <= max; i++) scale.add(new Option(String(i), String(i)));
+    scale.value = String(selected?.scale || 1);
+}
+
+function setupJuiceDialog() {
+    juiceEl('createStoryTagBtn').onclick = () => addJuiceEffect(false);
+    juiceEl('createStatusBtn').onclick = () => addJuiceEffect(true);
+    juiceEl('closeJuiceModalBtn').onclick = closeJuiceSpendingModal;
+    juiceEl('juiceSpendingModal').oncancel = dismissJuiceDraft;
+    for (const id of [...upgradeFields, 'scaleCount']) {
+        juiceEl(id).onchange = () => chooseJuiceUpgrades();
+    }
+    juiceEl('resetJuiceUpgrades').onclick = () => {
+        chooseJuiceUpgrades(true);
+        juiceEl('prolongEffect').focus();
+    };
+}
+
 
 // ================================
 // DOWNTIME MOVES (NEW)
@@ -3263,7 +3246,7 @@ function setupDowntime() {
     prepareBtn.addEventListener('click', () => {
         characterData.juice += 3;
         updateJuiceDisplay();
-        showNotification('✨ Downtime: Prepared for action! +3 Juice');
+        openJuiceSpendingModal('Prepare for Action', 3);
         saveToCloud();
     });
 
@@ -3296,6 +3279,11 @@ function setupDowntime() {
 
 function updateCluesDisplay() {
     document.getElementById('cluesCount').textContent = characterData.clues;
+    cue('getAClueCluesRemaining').textContent = characterData.clues;
+    document.querySelector('#getAClueModal .btn-ask-question').disabled = !characterData.clues;
+    cue('cluesDown').disabled = !characterData.clues;
+    const count = characterData.clueJournal.length;
+    cue('openNotebook').textContent = 'Open question notebook' + (count ? ' (' + count + ')' : '');
 }
 
 function openDeepenRelationshipModal() {
@@ -3311,20 +3299,20 @@ function openDeepenRelationshipModal() {
     cluesValue.textContent = 0;
     juiceValue.textContent = 3;
 
-    // Setup slider sync
-    cluesSlider.addEventListener('input', () => {
+    // Replace the previous handlers when reopening the dialog.
+    cluesSlider.oninput = () => {
         const cluesVal = parseInt(cluesSlider.value);
         juiceSlider.value = 3 - cluesVal;
         cluesValue.textContent = cluesVal;
         juiceValue.textContent = 3 - cluesVal;
-    });
+    };
 
-    juiceSlider.addEventListener('input', () => {
+    juiceSlider.oninput = () => {
         const juiceVal = parseInt(juiceSlider.value);
         cluesSlider.value = 3 - juiceVal;
         cluesValue.textContent = 3 - juiceVal;
         juiceValue.textContent = juiceVal;
-    });
+    };
 
     // Show modal
     modal.classList.remove('hidden');
@@ -3336,8 +3324,9 @@ function closeDeepenRelationshipModal() {
 }
 
 function confirmDeepenRelationship() {
+    if (document.getElementById('deepenRelationshipModal').classList.contains('hidden')) return;
     const cluesGained = parseInt(document.getElementById('deepenCluesSlider').value);
-    const juiceGained = parseInt(document.getElementById('deepenJuiceSlider').value);
+    const juiceGained = 3 - cluesGained;
 
     // Add to character
     characterData.clues += cluesGained;
@@ -3352,6 +3341,7 @@ function confirmDeepenRelationship() {
 
     // Notify
     showNotification(`💖 Deepen Relationship: +${cluesGained} Clues, +${juiceGained} Juice`);
+    if (juiceGained) openJuiceSpendingModal('Deepen Relationship', juiceGained, { statusOnly: true });
 
     saveToCloud();
 }
@@ -3481,10 +3471,13 @@ function setupMiscUI() {
     if (sendToMcBtn) {
         sendToMcBtn.addEventListener('click', async () => {
             if (!characterData.name.trim()) return showNotification('Add a character name first.');
+            const table = activeTable;
+            if (!table) return showNotification('Join a table with your MC’s code first.');
             sendToMcBtn.disabled = true;
             sendToMcBtn.textContent = 'Sending…';
             try {
                 const sent = await broadcastToMc();
+                if (table !== activeTable) return;
                 showNotification(sent ? '📤 Character sent to MC!' : 'Could not send. Check your connection and try again.');
             } finally {
                 sendToMcBtn.disabled = false;
@@ -3511,16 +3504,7 @@ function setupMiscUI() {
         movesPanel.classList.toggle('hidden');
     });
 
-    // Juice spending modal buttons
-    document.getElementById('createStoryTagBtn').addEventListener('click', createStoryTagFromJuice);
-    document.getElementById('createStatusBtn').addEventListener('click', createStatusFromJuice);
-    document.getElementById('closeJuiceModalBtn').addEventListener('click', closeJuiceSpendingModal);
-
-    // Setup upgrade checkbox listeners
-    const upgradeCheckboxes = ['prolongEffect', 'scaleUpEffect', 'makeFlashier'];
-    upgradeCheckboxes.forEach(id => {
-        document.getElementById(id).addEventListener('change', applyJuiceUpgrades);
-    });
+    setupJuiceDialog();
 
     // Deepen Relationship modal buttons
     document.getElementById('confirmDeepenBtn').addEventListener('click', confirmDeepenRelationship);
@@ -3547,6 +3531,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupMiscUI();
 
     // Listen for MC tag updates
+    setupCues();
     document.addEventListener('mc-tag-update', handleMCTagUpdate);
 
     // Initial UI update
@@ -3573,14 +3558,31 @@ document.addEventListener('DOMContentLoaded', () => {
     function changePreference(disabled) {
         localStorage.setItem('disableCloudSave', String(disabled));
         displayPreference(disabled);
-        showNotification(disabled ? 'Cloud save off. MC sharing stays on.' : 'Cloud save on.');
+        showNotification(disabled ? 'Cloud save off. Sharing continues at joined tables.' : 'Cloud save on.');
         if (!disabled) saveToCloud();
     }
     displayPreference(localStorage.getItem('disableCloudSave') !== 'false');
     checkbox.addEventListener('change', () => changePreference(checkbox.checked));
     button.addEventListener('click', () => changePreference(!checkbox.checked));
+    // A login switch must not copy the previous user's sheet automatically.
+    let firstLogin = !window.currentUserId;
     window.addEventListener('firebaseAuthReady', () => {
-        if (characterData.name.trim()) saveToCloud();
+        if (firstLogin && characterData.name.trim()) saveToCloud();
+        firstLogin = false;
+    });
+    startPlayerTables(() => {
+        dismissJuiceDraft();
+        updatePoseOptions();
+        juiceEl('specialJuiceGrant').checked = false;
+        resetBroadcast();
+        characterData.lastRoll = null;
+        characterData.lastRollResult = null;
+        characterData.downtimeUnlocked = false;
+        document.getElementById('rollResult').textContent = '';
+        document.querySelectorAll('.move-modal, .juice-modal, .deepen-modal')
+            .forEach(modal => modal.classList.add('hidden'));
+        renderCues({});
+        handleMCTagUpdate({ detail: { reset: true, statusTags: [], storyTags: [] } });
     });
     applyMcState();
 

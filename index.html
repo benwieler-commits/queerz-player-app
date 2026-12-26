@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>QUEERZ! Player Companion v2.1.0</title>
+    <title>QUEERZ! Player Companion v2.2.0</title>
 
     <!-- PWA Meta Tags -->
     <meta name="description" content="Digital companion app for players in the QUEERZ! tabletop role-playing game">
@@ -41,15 +41,30 @@
             <button id="portraitToggle" class="btn-toggle">📸 Toggle Portrait</button>
             <button id="cloudSyncToggle" class="btn-cloud cloud-disabled">☁️ Cloud: OFF</button>
         </div>
+        <form id="tableForm" aria-label="Multiplayer table">
+            <fieldset id="tableEntry" disabled>
+                <label for="tableInput">Table code</label>
+                <input id="tableInput" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false"
+                    autocapitalize="characters" autocomplete="off" aria-describedby="tableMessage">
+                <button type="submit" id="joinTable">Join table</button>
+            </fieldset>
+            <div id="tableConnected" hidden>
+                <strong>At table</strong>
+                <output id="tableCode"></output>
+                <button id="copyTable" type="button">Copy code</button>
+                <button id="leaveTable" type="button">Leave table</button>
+            </div>
+            <span id="tableMessage" role="status">Joining shares your character summary, statuses and rolls with this MC.</span>
+        </form>
         <div class="sync-status">
             <span id="cloudBadge" class="badge cloud-offline">☁️</span>
             <span id="syncBadge" role="status" class="badge offline">Connecting…</span>
-            <span id="mcStatus" class="mc-status">Waiting for MC...</span>
+            <span id="mcStatus" class="mc-status">No table joined</span>
         </div>
         <div class="header-settings" style="padding: 8px 20px; background: rgba(0,0,0,0.2); border-top: 1px solid rgba(74, 124, 126, 0.3);">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9em;">
                 <input type="checkbox" id="disableCloudSave" style="cursor: pointer;">
-                <span>Disable automatic cloud saves. Your character summary and rolls still sync with the MC.</span>
+                <span>Disable automatic cloud saves. Your summary and rolls still sync while at a table.</span>
             </label>
         </div>
     </header>
@@ -291,6 +306,25 @@
                         <audio id="musicPlayer" controls style="width: 100%; margin-top: 8px; display: none;"></audio>
                     </div>
                 </div>
+                <div class="table-cues" aria-live="polite">
+                    <article id="sharedChange" hidden>
+                        <strong>In the scene</strong>
+                        <p id="sceneResult"></p>
+                        <div id="shiftLine"><strong>What you notice</strong><p id="shiftResult"></p></div>
+                    </article>
+                    <article id="requestedMove" hidden>
+                        <strong id="movePrompt"></strong>
+                        <p>Choose the tags that matter, then roll when you’re ready.</p>
+                        <button id="prepareMove" type="button">Select this move</button>
+                    </article>
+                    <article id="reflexResult" hidden>
+                        <strong>Automatic Resist · No action needed</strong>
+                        <p id="reflexDice"></p>
+                        <small id="reflexState"></small>
+                        <button id="retryReflex" type="button" hidden>Resend same roll</button>
+                        <button id="closeReflex" type="button" hidden>Dismiss</button>
+                    </article>
+                </div>
                 <!-- Downtime Indicator -->
                 <div id="downtimeIndicator" class="downtime-indicator" style="display: none;">
                     <span>🌙 DOWNTIME ACTIVE</span>
@@ -301,7 +335,7 @@
             <!-- Core Move Selection -->
             <div class="move-selector">
                 <h3>📖 Select Your Core Move</h3>
-                <p class="move-hint">⚠️ REQUIRED: Click a move before rolling!</p>
+                <p class="move-hint">Choose a move for your action. Incoming Resist rolls happen automatically, even after you act.</p>
                 <div class="move-icons">
                     <button type="button" class="move-icon" aria-pressed="false" data-move="strike-a-pose" title="Strike a Pose">
                         <img src="images/moves/move-strike-a-pose.png" alt="Strike a Pose" class="move-image">
@@ -339,15 +373,29 @@
             <div class="juice-tracker">
                 <h3>✨ JUICE</h3>
                 <div class="juice-display">
-                    <button id="juiceDown" class="juice-btn">−</button>
+                    <button id="juiceDown" class="juice-btn" aria-label="Remove one Juice">−</button>
                     <span id="juiceCount" class="juice-count">0</span>
-                    <button id="juiceUp" class="juice-btn">+</button>
+                    <button id="juiceUp" class="juice-btn" aria-label="Add one Juice">+</button>
                 </div>
                 <div class="juice-options">
-                    <button id="spendJuiceBtn" class="btn-spend-juice">Spend Juice for Power (+1 per Juice)</button>
+                    <button id="spendJuiceBtn" class="btn-spend-juice">Spend Juice on tags or statuses</button>
+                    <div id="poseOptions" hidden>
+                        <label><input type="checkbox" id="poseOverdrive"> Overdrive applies to this roll</label>
+                        <label><input type="checkbox" id="poseVersatile"> Love Is Versatile (Magic story tags only)</label>
+                    </div>
+                    <details id="juiceSettings">
+                        <summary>Special grants &amp; house rules</summary>
+                        <p>Use + or − for a grant or adjustment agreed with the MC.</p>
+                        <label><input type="checkbox" id="specialJuiceGrant"> My grant counts as a 10+ on Strike a Pose</label>
+                        <label><input type="checkbox" id="juiceHouseRule"> Use house rules for this character</label>
+                        <p>Other moves grant 1 Juice on 7–9 and 3 on 10+. You can spend up to 3 Juice for Power on the next regular roll.</p>
+                    </details>
+                    <button id="boostWithJuice" class="btn-spend-juice" hidden>Spend 1 Juice for +1 Power</button>
+                    <button id="refundBoost" class="juice-secondary" hidden>Undo Power boost</button>
                     <button id="useComboBtn" class="btn-use-combo">Use Combo (see below)</button>
                 </div>
             </div>
+
 
             <!-- Downtime Section (NEW) -->
             <div class="downtime-section">
@@ -360,14 +408,19 @@
                         💖 Deepen Relationship<br><span class="downtime-subtitle">Gain 3 points (Clues/Juice)</span>
                     </button>
                 </div>
+            </div>
+
+            <div class="question-bank">
                 <div class="clues-tracker">
-                    <label>🔍 Clues:</label>
+                    <strong>Clues · Questions left</strong>
                     <div class="clues-display">
-                        <button id="cluesDown" class="clues-btn">−</button>
+                        <button id="cluesDown" aria-label="Adjust Clues down" class="clues-btn">−</button>
                         <span id="cluesCount" class="clues-count">0</span>
-                        <button id="cluesUp" class="clues-btn">+</button>
+                        <button id="cluesUp" aria-label="Adjust Clues up" class="clues-btn">+</button>
                     </div>
                 </div>
+                <p>Spend 1 Clue to ask the MC or another player a question. Use + or − for agreed adjustments.</p>
+                <button id="openNotebook" type="button">Open question notebook</button>
             </div>
 
             <!-- Dice Roller -->
@@ -376,8 +429,24 @@
 
                 <!-- Tag Application Instructions -->
                 <div class="tag-instructions">
-                    <p><strong>📌 Apply Tags:</strong> Click your power/weakness tags below to add to your roll (+1 or -1 each)</p>
-                    <p><strong>🔥 Burn for Guaranteed Hit:</strong> Use the button below to burn ONE tag for auto-success</p>
+                    <p><strong>📌 Apply Tags:</strong> Choose relevant power (+1) and weakness (−1) tags from your themes.</p>
+                    <p><strong>🔥 Burn for Guaranteed Hit:</strong> Burn one eligible tag for a guaranteed hit.</p>
+                </div>
+
+                <div class="roll-effects">
+                    <!-- Story Tags -->
+                    <div class="story-panel">
+                        <h3>Story Tags</h3>
+                        <p class="tag-source-note">A backstage pass can get you in (+1) or give away your cover (−1). Tap again to clear. Temporary tags last one use.</p>
+                        <div id="storyTagList" class="tag-display"></div>
+                    </div>
+
+                    <!-- Current Statuses -->
+                    <div class="status-panel">
+                        <h3>Status Tags</h3>
+                        <p class="tag-source-note">Shaken-2 costs 2 Power when it matters. Tap a condition to include or exclude it. Only the strongest help and hindrance count.</p>
+                        <div id="statusList" class="tag-display"></div>
+                    </div>
                 </div>
 
                 <div class="power-display">
@@ -571,23 +640,9 @@
         </section>
     </main>
 
-    <!-- STATUS & STORY TAGS SECTION -->
+    <!-- BURNT TAGS -->
     <section class="tags-section">
         <div class="tags-container">
-            <!-- Current Statuses -->
-            <div class="status-panel">
-                <h3>Status Tags</h3>
-                <p class="tag-source-note">⭐ MC-assigned (auto-apply) | 👤 Player-created (from Juice)</p>
-                <div id="statusList" class="tag-display"></div>
-            </div>
-
-            <!-- Story Tags -->
-            <div class="story-panel">
-                <h3>Story Tags</h3>
-                <p class="tag-source-note">⭐ MC-assigned (auto-apply) | 👤 Player-created (from Juice)</p>
-                <div id="storyTagList" class="tag-display"></div>
-            </div>
-
             <!-- Burnt Tags -->
             <div class="burnt-panel">
                 <h3>Burnt Tags</h3>
@@ -597,72 +652,65 @@
         </div>
     </section>
 
-    <!-- JUICE SPENDING MODAL (NEW) -->
-    <div id="juiceSpendingModal" class="juice-modal hidden">
+    <!-- Spend Juice on effects for this action. Only Done updates the character. -->
+    <dialog id="juiceSpendingModal" class="juice-modal hidden" role="dialog" aria-modal="true" aria-labelledby="juiceTitle">
         <div class="juice-modal-content">
             <div class="juice-modal-header">
-                <h2>✨ Spend Your Juice!</h2>
-                <p class="juice-available">You have <span id="modalJuiceCount">0</span> Juice available</p>
+                <h2 id="juiceTitle" tabindex="-1" autofocus>Spend Juice</h2>
+                <p class="juice-available" aria-live="polite"><span id="modalJuiceCount">0</span> Juice left</p>
             </div>
-
             <div class="juice-spending-options">
-                <!-- Create Story Tag -->
-                <div class="spending-option">
-                    <h3>⚡ Create Story Tag (1 Juice each)</h3>
+                <p id="juiceContext"></p>
+                <div class="spending-option" id="storyPurchase">
+                    <h3><label for="newStoryTagName">Story tag</label> <small>1 Juice</small></h3>
                     <div class="spending-controls">
-                        <input type="text" id="newStoryTagName" class="juice-input" placeholder="Tag name (e.g., 'confident-energy')">
-                        <button id="createStoryTagBtn" class="btn-juice-action">Create Tag (1 Juice)</button>
+                        <input type="text" id="newStoryTagName" class="juice-input" placeholder="Give your tag a name">
+                        <button type="button" id="createStoryTagBtn" class="btn-juice-action">Add tag</button>
                     </div>
                 </div>
-
-                <!-- Create Status -->
-                <div class="spending-option">
-                    <h3>🟢 Create Positive Status (1 Juice per tier)</h3>
+                <div class="spending-option" id="statusPurchase">
+                    <h3><label for="newStatusName">Positive status</label> <small>1 Juice per tier</small></h3>
                     <div class="spending-controls">
-                        <input type="text" id="newStatusName" class="juice-input" placeholder="Status name (e.g., 'battle-ready')">
-                        <select id="statusTier" class="juice-select">
-                            <option value="1">Tier 1 (1 Juice)</option>
-                            <option value="2">Tier 2 (2 Juice)</option>
-                            <option value="3">Tier 3 (3 Juice)</option>
-                            <option value="4">Tier 4 (4 Juice)</option>
+                        <input type="text" id="newStatusName" class="juice-input" placeholder="Name your status">
+                        <select id="statusTier" class="juice-select" aria-label="Status tier">
+                            <option value="1">Tier 1</option>
+                            <option value="2">Tier 2</option>
+                            <option value="3">Tier 3</option>
+                            <option value="4">Tier 4</option>
                         </select>
-                        <button id="createStatusBtn" class="btn-juice-action">Create Status</button>
+                        <button type="button" id="createStatusBtn" class="btn-juice-action">Add status</button>
                     </div>
                 </div>
-
-                <!-- Special Upgrades (only on 10+) -->
-                <div id="specialUpgrades" class="spending-option" style="display: none;">
-                    <h3>⚠️ Special Upgrades (Only on 10+)</h3>
+                <div id="createdItemsList" class="created-items-list" role="group" aria-label="Planned effects"></div>
+                <section id="specialUpgrades" class="spending-option" hidden aria-labelledby="upgradeHeading">
+                    <h3 id="upgradeHeading">Special upgrades <small>1 Juice each</small></h3>
+                    <p id="upgradeTarget"></p>
                     <div class="upgrade-checkboxes">
-                        <label class="upgrade-checkbox">
+                        <label class="juice-choice">
                             <input type="checkbox" id="prolongEffect">
-                            <span>🔄 Prolong Effect (1 Juice) - Makes last tag/status "ongoing" instead of temporary</span>
+                            <span><strong>Prolong Effect</strong><span id="prolongHint">Keep the effect in play after its first use.</span></span>
                         </label>
-                        <label class="upgrade-checkbox">
+                        <label class="juice-choice">
                             <input type="checkbox" id="scaleUpEffect">
-                            <span>📈 Scale Up Effect (1 Juice) - Narrative: bigger, more powerful</span>
+                            <span><strong>Scale Up Effect</strong><span id="scaleHint">Reach a larger group or area.</span></span>
                         </label>
-                        <label class="upgrade-checkbox">
+                        <label id="scaleSteps" hidden>Size factors (1 Juice each)
+                            <select id="scaleCount" class="juice-select"></select>
+                        </label>
+                        <label class="juice-choice">
                             <input type="checkbox" id="makeFlashier">
-                            <span>✨ Make It Flashier (1 Juice) - Narrative: more impressive, stylish</span>
+                            <span><strong>Make It Flashier</strong><span id="flashyHint">Keep everyone’s attention on you.</span></span>
                         </label>
                     </div>
-                </div>
-
-                <!-- Created Items List -->
-                <div class="created-items">
-                    <h4>📝 Items Created This Roll:</h4>
-                    <div id="createdItemsList" class="created-items-list">
-                        <p class="empty-message">No items created yet</p>
-                    </div>
-                </div>
+                    <button type="button" id="resetJuiceUpgrades" class="juice-secondary">Reset choices</button>
+                </section>
             </div>
-
             <div class="juice-modal-footer">
-                <button id="closeJuiceModalBtn" class="btn-juice-done">Done Spending Juice</button>
+                <p id="juiceSummary" role="status"></p>
+                <button type="button" id="closeJuiceModalBtn" class="btn-juice-done">Done Spending Juice</button>
             </div>
         </div>
-    </div>
+    </dialog>
 
     <!-- SLAY UPGRADES MODAL -->
     <div id="slayUpgradesModal" class="move-modal hidden">
@@ -768,20 +816,22 @@
     <div id="getAClueModal" class="move-modal hidden">
         <div class="move-modal-content">
             <div class="move-modal-header">
-                <h2>🔍 GET A CLUE</h2>
-                <p class="clues-gained">You gained <span id="getAClueCluesCount">0</span> Clues!</p>
-                <p class="clues-remaining">Clues Remaining: <span id="getAClueCluesRemaining">0</span></p>
+                <h2>Get a Clue · Notebook</h2>
+                <p class="clues-gained">Questions earned · <span id="getAClueCluesCount">0</span></p>
+                <p class="clues-remaining">Questions left · <span id="getAClueCluesRemaining">0</span></p>
             </div>
 
             <div class="clue-questions-section">
-                <h3>Ask Questions (1 Clue each)</h3>
+                <h3>Ask at the table</h3>
+                <p class="notebook-help">Ask aloud or in chat for an honest answer. Your notes stay with your sheet and its exports.</p>
                 <div class="question-input-group">
-                    <input type="text" id="clueQuestionInput" class="clue-question-field" placeholder="Type your question for the MC...">
-                    <button onclick="askClueQuestion()" class="btn-ask-question">Ask Question (1 Clue)</button>
+                    <input type="text" id="clueQuestionInput" class="clue-question-field" maxlength="400" aria-label="Question" placeholder="What did the guard hide?">
+                    <button onclick="askClueQuestion()" class="btn-ask-question">Record for 1 Clue</button>
                 </div>
 
                 <div class="questions-asked">
-                    <h4>Questions Asked:</h4>
+                    <h4>What you learned</h4>
+                    <p class="notebook-help">Learned something you can use? The MC can grant a story tag when it fits.</p>
                     <div id="clueQuestionsList">
                         <p class="empty-message">No questions asked yet</p>
                     </div>
@@ -984,7 +1034,7 @@
                     <h3 class="move-name">STRIKE A POSE</h3>
                     <p class="move-trigger"><strong>Trigger:</strong> Give self/ally positive status or make an impression</p>
                     <div class="move-results">
-                        <p><strong>ON A HIT (7+):</strong> Gain Juice = Power (min 2 on 10+). Spend Juice to create story tags (1 each) or statuses (1 per tier).</p>
+                        <p><strong>ON A HIT (7+):</strong> Gain Juice equal to Power, with a minimum of 1 on 7–9 and 2 on 10+. Spend 1 per story tag or positive status tier. A 12+ in Overdrive gives at least 3.</p>
                         <p><strong>ON A 10+:</strong> Also buy upgrades (1 Juice each): ⏰ Prolong effect (ongoing), 📏 Scale up, ✨ Make flashier</p>
                         <p><strong>ON A MISS (6-):</strong> MC makes a hard move</p>
                     </div>
@@ -1006,7 +1056,7 @@
                     <h3 class="move-name">GET A CLUE</h3>
                     <p class="move-trigger"><strong>Trigger:</strong> Investigate, research, gather information</p>
                     <div class="move-results">
-                        <p><strong>ON A HIT (7+):</strong> Get Clues = Power. Spend each to ask MC/player a question (honest, not necessarily direct)</p>
+                        <p><strong>ON A HIT (7+):</strong> Gain Clues equal to Power, minimum 1. Spend each to ask MC/player a question (honest, not necessarily direct)</p>
                         <p><strong>ON A 7-9:</strong> MC also picks ONE complication: 🔄 Counter Question • 😰 Side Effects (tier-1 status, cannot Resist) • 🎭 Drama</p>
                         <p><strong>ON A MISS (6-):</strong> MC makes a hard move</p>
                     </div>

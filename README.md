@@ -1,6 +1,26 @@
 # QUEERZ! Player Companion App v2
 
-## 2.1.0 development build
+## 2.2.0 · Join an MC’s table
+
+You can create, save and roll a character locally. To play online, open your sheet, enter the MC’s 16-character **Table code** and select **Join table**. You can paste the code with or without the dashes. If you join before opening a character, a named sheet will appear on the MC’s roster when you open it. Use **Send to MC** to resend it.
+
+**Leave table** stops the live feed, removes your seat when connected and keeps your character on screen. It clears MC tags, spotlight, scene, downtime and the last roll. Your own statuses and story tags travel with the sheet. Save or export the sheet before refreshing. This tab tries to reconnect to the same open table using the same login. If the MC pauses, wait for them to resume, then rejoin.
+
+Only share the code with your group. Anyone signed in with the code can join an open table. Previously shared rolls remain in that table’s history.
+
+## Taking action and reacting
+
+An MC request for a regular move appears under **MC Broadcast**. Select the move, pick relevant tags and roll normally. The MC can ask someone else to act without changing the spotlight.
+
+For a resistible consequence the MC names the effect and tier. Your connected app rolls **Automatic Resist** immediately, even if you just used Strike a Pose. The MC supplies the relevant net Power for this reflex, separate from the tags and Juice you have selected for your action. The card shows the dice and result. You never have to press Roll a second time. A 10+ avoids the status, 7–9 drops one tier, and 6 or less takes the stated tier only. The MC confirms before the condition appears. Special abilities and Overdrive choices are handled at the table. Manual Resist is still available for independent rolls.
+
+### What goes where?
+
+- **Clues** count questions. A Get a Clue hit earns at least one, even at zero or negative Power. Deepen Relationship lets you divide three points between Clues and Juice. Ask the MC or player aloud or in chat. Use **Open question notebook** to spend one Clue, record the question and write down the honest answer. An answer can give you a new approach all by itself. Save or export the character to keep the notes across sessions. They are included in the full sheet and its optional backup, and omitted from the table summary.
+- **Story tags** describe something you can use in the fiction. A backstage pass may help you bluff your way past security or give away your cover. Pick +1 or −1 beside the dice only when relevant. A temporary tag lasts one use. An ongoing tag can come up again while it still makes sense. The MC can award a tag if a discovery creates an opportunity.
+- **Statuses** describe how someone is doing. Their tier sets their impact. MC conditions start selected on ordinary rolls. Tap any irrelevant condition to exclude it for the action. Only the strongest relevant help and hindrance count.
+
+## Make your character
 
 Start with **New character** or upload a previously exported sheet. The bundled characters are examples. Enter any name, pronouns, theme names, categories, motivations, power tags and weaknesses. **Character details & portraits** includes an optional house, attack, Signature choice, notes and portrait URLs. The colour field accepts six hex digits.
 
@@ -8,9 +28,9 @@ The folio uses the Creator Guide's four themes. Standard characters have at leas
 
 **Characters on this device** saves distinct copies by sheet ID. Select a saved name and suffix to reopen that sheet. Save changes before switching. Export JSON for a portable backup.
 
-**Cloud** controls the full sheet backup and defaults off unless you previously enabled it. When connected, edits to a named character still share its summary and rolls with the MC. Notes stay out of this summary. Use one active character per Firebase player at a time. This version still uses a shared table.
+**Cloud** controls the full sheet backup and defaults off unless you previously enabled it. While joined, a named character shares its summary, including the current portrait, themes, status and story tags, and its rolls. Notes stay out of this summary. Each Firebase login has one seat per table. The private backup setting is independent.
 
-For an isolated rehearsal, run the [paired browser tests](https://github.com/benwieler-commits/queerz-mc-app/tree/dev/2.1.0-multiplayer/tests) from the matching MC branch. Opening the production app directly uses its configured Firebase project.
+For local playtesting, use the [Firebase emulator setup in the MC repository](https://github.com/benwieler-commits/queerz-mc-app/tree/dev/2.2.0-table-sessions/tests). Both builds need the matching MC database rules before production rollout. Opening this app directly still uses the configured project.
 
 ---
 
@@ -49,15 +69,11 @@ For an isolated rehearsal, run the [paired browser tests](https://github.com/ben
 
 ### 6. **Juice System**
 
-The existing house rules award Juice on ordinary hits and allow a spend for Power. Strike a Pose uses its own Power-based award with a minimum of two on 10+.
+Strike a Pose earns Juice equal to Power on a hit. The minimum is 1 on 7–9, 2 on 10+, or 3 on 12+ with Overdrive active. The other six core moves grant no automatic Juice by default. Preparation and relationship downtime have their own awards.
 
-- **Generate Juice on rolls**:
-  - **7-9**: +1 Juice
-  - **10+**: +3 Juice
-- **Spend Juice**:
-  - Spend up to 3 Juice to increase Power (+1 per Juice)
-  - New combos burn two eligible power tags.
-- **Reset clears unused Juice**
+Add story tags or positive statuses, edit the preview and choose **Done Spending Juice**. Each tag, tier or upgrade costs 1. Upgrades normally require 10+. **Reset choices** clears only the selected effect’s upgrades. **Remove** drops the entire planned effect.
+
+For special grants and the optional ordinary-hit and Power house rules, see the [Juice guide](JUICE-SYSTEM-IMPLEMENTATION-GUIDE.md).
 
 ### 7. **Auto-Growth on Weakness**
 - Each weakness invoked on a regular roll marks Growth on its own theme, including on a hit.
@@ -83,8 +99,8 @@ The existing house rules award Juice on ordinary hits and allow a spend for Powe
 
 ### Power Calculation
 1. **Click Power Tags** → Each adds +1 Power (once per roll)
-2. Use the strongest helpful and strongest impeding **status**. Click a temporary status to include it.
-3. **Spend Juice** to boost power (up to +3)
+2. Select relevant player statuses. The strongest help and strongest hindrance count.
+3. Choose **+1** or **−1** for each relevant story tag.
 4. **Total Power** displayed before rolling
 
 ### Dice Rolling Flow
@@ -92,8 +108,8 @@ The existing house rules award Juice on ordinary hits and allow a spend for Powe
 2. **Click relevant tags** from your themes
 3. **Check total power** in dice roller
 4. **Roll 2d6 + Power**
-5. **Receive Juice** based on result (7-9 = 1, 10+ = 3)
-6. **Reset** when done (clears unused Juice and clicked tags)
+5. **Resolve the move** and spend any Juice awarded.
+6. **Reset** when done to clear selections and refund any unused house-rule boost.
 
 ### Tag Combos
 - Create custom combos with two eligible tags
@@ -197,7 +213,8 @@ index.html          # Main HTML structure
 styles.css           # Complete styling with Rainbow/Anchor themes
 app.js            # Full game mechanics & Firebase integration
 blank-character-v2.json     # Template for new characters
-firebase-config.js          # Firebase configuration (shared)
+firebase-config.js          # Firebase configuration and personal backup
+table-session.js            # Joining, leaving and detaching listeners
 ```
 
 ---
@@ -212,7 +229,7 @@ firebase-config.js          # Firebase configuration (shared)
 | Fading Mechanics | None | Shade/Release trackers |
 | Tag Burning | Basic | Flame icons with recovery system |
 | Core Move Selection | Optional | **Required** before rolling |
-| Juice System | Manual | Auto-generated on rolls |
+| Juice System | Manual | Strike a Pose, downtime and manual grants |
 | Weakness Mechanics | None | Growth on invoked weaknesses |
 | Color Customization | Fixed | Hexcode picker |
 | Portrait Modes | Single | Civilian + Q-Factor toggle |
@@ -231,7 +248,7 @@ firebase-config.js          # Firebase configuration (shared)
 - Red warning will appear if you try without selecting
 
 ### Juice Not Generating
-- Juice only generates on **7-9** (1 Juice) or **10+** (3 Juice)
+- Check that you rolled **Strike a Pose**. Other core moves award Juice only if house rules are enabled.
 - Rolling **6-** gives no Juice
 
 ### Firebase Not Connecting

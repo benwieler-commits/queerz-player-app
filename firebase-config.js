@@ -1,3 +1,4 @@
+import { tableConnection, mountTables, activeTable } from './table-session.js';
 // ================================
 // FIREBASE CONFIG - PLAYER APP  
 // COMPLETE FIX - Music, Tags, & Rolls
@@ -43,7 +44,7 @@ try {
 // AUTHENTICATION
 // ================================
 
-let unsubscribe;
+window.currentUserId = null;
 let connected = false;
 let liveSnapshot = null;
 let previousMusic = null;
@@ -53,9 +54,9 @@ let readError = false;
 function updateSyncBadge() {
   const badge = document.getElementById('syncBadge');
   if (!badge) return;
-  const live = !!window.currentUserId && connected && !readError;
+  const live = !!activeTable && connected && !readError;
   badge.textContent = signInError ? 'Sign-in failed' : readError ? 'MC sync failed'
-    : !connected ? 'Offline' : live ? 'Live sync' : 'Signing in…';
+    : !connected ? 'Offline' : live ? 'Live sync' : window.currentUserId ? 'Local sheet' : 'Signing in…';
   badge.classList.toggle('online', live);
   badge.classList.toggle('offline', !live);
 }
@@ -69,12 +70,12 @@ function authFailed(error) {
 if (auth) {
   onValue(ref(database, '.info/connected'), snapshot => {
     connected = snapshot.val() === true;
+    tableConnection(window.currentUserId, connected);
     updateSyncBadge();
   });
   onAuthStateChanged(auth, user => {
-    unsubscribe?.();
-    unsubscribe = null;
     window.currentUserId = user?.uid || null;
+    tableConnection(window.currentUserId, connected);
     signInError = false;
     updateSyncBadge();
     if (!user) {
@@ -82,7 +83,28 @@ if (auth) {
       signInAnonymously(auth).catch(authFailed);
       return;
     }
-    unsubscribe = onValue(ref(database, 'mcBroadcast'), snapshot => {
+    window.dispatchEvent(new CustomEvent('firebaseAuthReady', { detail: { userId: user.uid } }));
+  }, authFailed);
+}
+
+// Only a joined table can install a scene listener. Clear the prior MC's
+// transient state before any new summary or delayed autosave can run.
+export function startPlayerTables(resetSheet) {
+  mountTables(database, 'player', table => {
+    liveSnapshot = null;
+    readError = false;
+    updateSyncBadge();
+    document.getElementById('mcStatus').textContent = table ? 'Waiting for MC…' : 'No table joined';
+    document.getElementById('sceneInfo').textContent = 'Waiting for scene…';
+    document.getElementById('spotlightInfo').textContent = '—';
+    document.getElementById('playerSpotlight').textContent = '';
+    document.getElementById('downtimeIndicator').style.display = 'none';
+    showImage('sceneImage', '');
+    showImage('spotlightPortrait', '');
+    renderMusic(null);
+    resetSheet();
+    if (!table) return;
+    table.listen(table.ref('mcBroadcast'), snapshot => {
       readError = false;
       updateSyncBadge();
       liveSnapshot = snapshot.val();
@@ -90,16 +112,23 @@ if (auth) {
     }, error => {
       readError = true;
       updateSyncBadge();
-      console.error('Cannot read MC broadcast', error);
+      console.error('Cannot read MC broadcast', error.code || error.name);
     });
-    window.dispatchEvent(new CustomEvent('firebaseAuthReady', { detail: { userId: user.uid } }));
-  }, authFailed);
+    if (window.characterData?.name?.trim()) {
+      window.broadcastPlayerToMc(window.characterData).then(sent => {
+        if (!sent && activeTable === table) {
+          document.getElementById('mcStatus').textContent = 'Could not share sheet. Try Send to MC.';
+        }
+      });
+    }
+  });
 }
 
 function showImage(id, url) {
   const image = document.getElementById(id);
   if (!image) return;
   if (url && image.getAttribute('src') !== url) image.src = url;
+  if (!url) image.removeAttribute('src');
   image.style.display = url ? 'block' : 'none';
 }
 
@@ -119,7 +148,9 @@ function renderMusic(track) {
   else if (url !== previousMusic?.url) audio.src = url;
   previousMusic = { url, playing };
   if (playing) audio.play().catch(() => {
-    document.getElementById('musicInfo').textContent += ' · Tap play to start';
+    if (previousMusic?.url === url && previousMusic.playing) {
+      document.getElementById('musicInfo').textContent += ' · Tap play to start';
+    }
   });
 }
 
@@ -166,6 +197,9 @@ export function applyMcState() {
   const target = roster.find(p => p.sessionId && p.sessionId === uid && (!p.characterId || p.characterId === character.characterId)) ||
     roster.find(p => !p.sessionId && name && p.name === name) ||
     roster.find(p => p.name === 'ALL_PLAYERS');
+  document.dispatchEvent(new CustomEvent('mc-cues', { detail: {
+    prompts: data.prompts, sceneOutcome: data.sceneOutcome
+  } }));
   if (!target && !data.tags) return;
   document.dispatchEvent(new CustomEvent('mc-tag-update', { detail: {
     statusTags: target?.currentStatuses || target?.tags?.status || data.tags?.status || [],
