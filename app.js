@@ -32,7 +32,8 @@ let characterData = {
     juice: 0,
     pendingJuice: 0,
     juiceHouseRule: false,
-    clues: 0, // NEW: Clues tracker
+    clues: 0,
+    clueJournal: [],
     characterLocked: false, // NEW: Lock character after creation
     downtimeUnlocked: false, // NEW: MC can unlock Growth/Shade/Release during Downtime
     themes: [
@@ -727,7 +728,7 @@ function handleSlayResult(isSuccess, isPartial, isMiss, power) {
 function handleGetAClueResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    const cluesGained = Math.max(0, power);
+    const cluesGained = Math.max(1, power);
     characterData.clues += cluesGained;
     updateCluesDisplay();
 
@@ -750,8 +751,8 @@ function handleCareResult(isSuccess, isPartial, isMiss, power) {
 
 // RESIST - Simple result display (no modal needed)
 function handleResistResult(isSuccess, isPartial, isMiss, power) {
-    // Results already shown in main roll display
-    // No additional UI needed
+    cue('rollResult').textContent += isSuccess ? ' · No status' :
+        isPartial ? ' · Reduce the incoming tier by one' : ' · Original tier only';
 }
 
 // BE VULNERABLE - Complication display
@@ -769,6 +770,140 @@ function appliedTagNames() {
         const theme = characterData.themes[match[1]];
         return match[2] === undefined ? theme.weaknessTag : theme.powerTags[match[2]];
     }).filter(Boolean).concat(characterData.storyTags.filter(tag => tag.clicked).map(tag => tag.name));
+}
+
+// Keep reactions out of the ordinary dice roller. In particular, a response
+// can come in while the player is allocating Juice from a different move.
+const cue = id => document.getElementById(id);
+let requestedAction = null;
+let currentReflex = null;
+let hiddenReceipt = null;
+const seenCues = new Map();
+function cueKey(kind) {
+    return ['queerz', activeTable.code, activeTable.uid, kind].join('.');
+}
+function readCue(kind) {
+    const key = cueKey(kind);
+    try { return seenCues.get(key) || JSON.parse(localStorage.getItem(key)); }
+    catch { return seenCues.get(key); }
+}
+function rememberCue(kind, data) {
+    const key = cueKey(kind);
+    seenCues.set(key, data);
+    try { localStorage.setItem(key, JSON.stringify(data)); }
+    catch { /* The table's append-only roll key also guards against replay. */ }
+}
+
+function automaticResist(q) {
+    const prior = readCue('reflex');
+    if (prior?.id === q.id) {
+        seenCues.set(cueKey('reflex'), prior);
+        return prior;
+    }
+    const dice = [1, 2].map(() => Math.floor(Math.random() * 6) + 1);
+    const power = Number.isSafeInteger(q.power) ? q.power : 0;
+    const total = dice[0] + dice[1] + power;
+    const tier = total >= 10 ? 0 : total >= 7 ? q.tier - 1 : q.tier;
+    const result = total >= 10 ? 'success' : total >= 7 ? 'partial' : 'miss';
+    const effect = total >= 10 ? 'Avoided' : total >= 7 ? 'Reduced by one tier' : 'Full effect';
+    const resultText = effect + ' · ' + (tier ? q.status + '-' + tier : 'no status');
+    const roll = {
+        id: q.id, requestId: q.id, characterId: q.characterId, characterName: characterData.name,
+        move: 'resist', moveName: 'Automatic Resist', dice, total, power, result, resultText,
+        breakdown: [q.status + '-' + q.tier, q.reason, resultText].filter(Boolean).join(' · '),
+        automatic: true, timestamp: Date.now()
+    };
+    const entry = { id: q.id, roll };
+    rememberCue('reflex', entry);
+    return entry;
+}
+
+async function deliverReflex(entry) {
+    const table = activeTable;
+    if (entry.sent || entry.sending) return;
+    if (entry.failed) {
+        cue('retryReflex').hidden = false;
+        cue('reflexState').textContent = 'Delivery unconfirmed. Check with the MC or resend the same dice.';
+        return;
+    }
+    entry.sending = true;
+    const sent = await broadcastDiceRoll(entry.roll);
+    entry.sending = false;
+    if (activeTable !== table || currentReflex?.id !== entry.id) return;
+    entry.sent = sent;
+    entry.failed = !sent;
+    rememberCue('reflex', entry);
+    cue('retryReflex').hidden = sent;
+    cue('reflexState').textContent = sent ? 'Waiting for MC confirmation.' :
+        'Delivery unconfirmed. Check with the MC or resend the same dice.';
+}
+
+function renderCues({ detail = {} }) {
+    const { prompts, sceneOutcome } = detail;
+    const table = activeTable;
+    const newScene = sceneOutcome?.scene && (cue('sceneResult').textContent !== sceneOutcome.scene ||
+        cue('shiftResult').textContent !== (sceneOutcome.shift || ''));
+    if (newScene) showNotification('MC · ' + sceneOutcome.scene);
+    const lastAction = requestedAction?.id;
+    const match = q => table && q && q.uid === table.uid && q.characterId === characterData.characterId &&
+        characterData.name.trim() && /^[\w-]{1,64}$/.test(q.id);
+    const reaction = prompts?.['reaction_' + table?.uid];
+    const action = prompts?.['action_' + table?.uid];
+    cue('sharedChange').hidden = !sceneOutcome?.scene;
+    cue('sceneResult').textContent = sceneOutcome?.scene || '';
+    cue('shiftResult').textContent = sceneOutcome?.shift || '';
+    cue('shiftLine').hidden = !sceneOutcome?.shift;
+    requestedAction = match(action) && action.state === 'pending' && readCue('action')?.id !== action.id ? action : null;
+    cue('requestedMove').hidden = !requestedAction;
+    if (requestedAction && action.id !== lastAction) showNotification('MC requests ' + getMoveDisplayName(action.move));
+    cue('movePrompt').textContent = requestedAction ?
+        ['MC requests ' + getMoveDisplayName(action.move), action.context].filter(Boolean).join(' · ') : '';
+
+    const visible = match(reaction) && reaction.move === 'resist' && hiddenReceipt !== reaction.id;
+    cue('reflexResult').hidden = !visible;
+    if (!visible) {
+        currentReflex = null;
+        cue('reflexDice').textContent = cue('reflexState').textContent = '';
+        return;
+    }
+    const q = reaction;
+    const confirmed = q.state === 'confirmed';
+    cue('reflexResult').dataset.receipt = q.id;
+    const prior = readCue('reflex');
+    const entry = confirmed ? (prior?.id === q.id ? prior : null) : automaticResist(q);
+    const roll = entry?.roll;
+    const incoming = q.status + '-' + q.tier;
+    const dice = roll ? roll.dice.join(' + ') + ' with Power ' + roll.power + ' = ' : '';
+    cue('reflexDice').textContent = [incoming, dice + (confirmed ? q.total : roll.total), q.reason,
+        confirmed ? q.outcome : roll.resultText,
+        (confirmed ? q.total : roll.total) >= 12 ? 'If Resist has Overdrive, choose a reflection or ongoing tier-1 defense with your MC.' : ''
+    ].filter(Boolean).join(' · ');
+    cue('closeReflex').hidden = !confirmed;
+    cue('retryReflex').hidden = true;
+    cue('reflexState').textContent = confirmed ? 'Confirmed by MC.' : 'Waiting for MC confirmation.';
+    if (currentReflex?.id !== q.id && !confirmed) showNotification('Automatic Resist · ' + roll.resultText);
+    currentReflex = confirmed ? null : entry;
+    if (!confirmed) deliverReflex(entry);
+}
+
+function setupCues() {
+    document.addEventListener('mc-cues', renderCues);
+    cue('retryReflex').onclick = () => {
+        if (!currentReflex) return;
+        currentReflex.failed = false;
+        deliverReflex(currentReflex);
+    };
+    cue('closeReflex').onclick = () => {
+        hiddenReceipt = cue('reflexResult').dataset.receipt;
+        cue('reflexResult').hidden = true;
+    };
+    cue('prepareMove').onclick = () => {
+        if (!requestedAction) return;
+        const icon = Array.from(document.querySelectorAll('.move-icon')).find(i => i.dataset.move === requestedAction.move);
+        icon?.click();
+        icon?.scrollIntoView({ block: 'center' });
+    };
+    cue('openNotebook').onclick = () => openGetAClueModal(null, false);
 }
 
 function recordRoll(dice, total, power, result, resultText, burntTag = null) {
@@ -796,9 +931,15 @@ function recordRoll(dice, total, power, result, resultText, burntTag = null) {
     if (award.juiceGained) {
         document.getElementById('rollResult').textContent += ` · +${award.juiceGained} Juice`;
     }
-    // Firebase supplies the event ID synchronously, before the sheet copy.
+    // Requests already have a unique event key. Firebase supplies it for free rolls.
     const table = activeTable;
     if (!table) return;
+    if (requestedAction && requestedAction.move === roll.move && requestedAction.characterId === roll.characterId) {
+        roll.requestId = roll.id = requestedAction.id;
+        rememberCue('action', { id: roll.id });
+        requestedAction = null;
+        cue('requestedMove').hidden = true;
+    }
     broadcastDiceRoll(roll).then(sent => {
         if (table === activeTable && !sent) showNotification('Roll kept on this sheet. MC delivery could not be confirmed.');
     });
@@ -1043,7 +1184,7 @@ function displaySlayResult(rollTotal, power) {
 function displayGetAClueResult(rollTotal, power) {
     if (rollTotal >= 7) {
         // Generate Clues = Power
-        const cluesGained = Math.max(0, power);
+        const cluesGained = Math.max(1, power);
         characterData.clues += cluesGained;
         updateCluesDisplay();
 
@@ -1197,93 +1338,54 @@ window.applyBeVulnerableComplication = function(complicationType) {
  * GET A CLUE MODAL
  */
 function openGetAClueModal(cluesGained, hasComplications) {
-    const modal = document.getElementById('getAClueModal');
-    const cluesCount = document.getElementById('getAClueCluesCount');
-    const cluesRemaining = document.getElementById('getAClueCluesRemaining');
-    const complicationsSection = document.getElementById('getAClueComplications');
-    const questionInput = document.getElementById('clueQuestionInput');
-    const questionsList = document.getElementById('clueQuestionsList');
-
-    cluesCount.textContent = cluesGained;
-    cluesRemaining.textContent = characterData.clues;
-
-    // Show/hide complications
-    if (hasComplications) {
-        complicationsSection.style.display = 'block';
-    } else {
-        complicationsSection.style.display = 'none';
-    }
-
-    // Clear previous questions
-    questionInput.value = '';
-    questionsList.innerHTML = '<p class="empty-message">No questions asked yet</p>';
-
-    // Track questions asked this roll
-    if (!characterData.currentClueQuestions) {
-        characterData.currentClueQuestions = [];
-    }
-
-    modal.classList.remove('hidden');
+    const earned = cue('getAClueCluesCount');
+    earned.parentElement.hidden = cluesGained === null;
+    earned.textContent = cluesGained ?? 0;
+    cue('getAClueCluesRemaining').textContent = characterData.clues;
+    cue('getAClueComplications').style.display = hasComplications ? 'block' : 'none';
+    cue('clueQuestionInput').value = '';
+    updateClueQuestionsList();
+    cue('getAClueModal').classList.remove('hidden');
 }
 
 function closeGetAClueModal() {
-    document.getElementById('getAClueModal').classList.add('hidden');
-    characterData.currentClueQuestions = [];
+    cue('getAClueModal').classList.add('hidden');
 }
 
 function askClueQuestion() {
-    const questionInput = document.getElementById('clueQuestionInput');
-    const question = questionInput.value.trim();
-
-    if (!question) {
-        alert('Please enter a question!');
-        return;
-    }
-
-    if (characterData.clues < 1) {
-        alert('Not enough Clues! You need 1 Clue per question.');
-        return;
-    }
-
-    // Deduct Clue
+    const input = cue('clueQuestionInput');
+    const question = input.value.trim();
+    if (!question) return alert('Enter a question first.');
+    if (characterData.clues < 1) return alert('Each question costs one Clue.');
     characterData.clues--;
+    characterData.clueJournal.unshift({ question, answer: '' });
+    input.value = '';
     updateCluesDisplay();
-    document.getElementById('getAClueCluesRemaining').textContent = characterData.clues;
-
-    // Track question
-    if (!characterData.currentClueQuestions) {
-        characterData.currentClueQuestions = [];
-    }
-    characterData.currentClueQuestions.push(question);
-
-    // Update questions list
     updateClueQuestionsList();
-
-    // Clear input
-    questionInput.value = '';
-
-    showNotification(`Question asked: "${question}" (1 Clue spent)`);
+    showNotification('1 Clue spent. Ask the table and jot down the answer.');
     saveToCloud();
 }
 
 function updateClueQuestionsList() {
-    const questionsList = document.getElementById('clueQuestionsList');
-
-    if (!characterData.currentClueQuestions || characterData.currentClueQuestions.length === 0) {
-        questionsList.innerHTML = '<p class="empty-message">No questions asked yet</p>';
-        return;
+    const list = cue('clueQuestionsList');
+    list.replaceChildren();
+    if (!characterData.clueJournal.length) list.textContent = 'No questions recorded yet.';
+    for (const entry of characterData.clueJournal) {
+        const row = document.createElement('label');
+        row.className = 'clue-note';
+        row.textContent = entry.question;
+        const answer = document.createElement('textarea');
+        answer.rows = 2;
+        answer.maxLength = 1200;
+        answer.placeholder = 'What did you learn?';
+        answer.value = entry.answer;
+        answer.oninput = () => {
+            entry.answer = answer.value;
+            saveToCloud();
+        };
+        row.append(answer);
+        list.append(row);
     }
-
-    questionsList.innerHTML = '';
-    characterData.currentClueQuestions.forEach((q, index) => {
-        const questionDiv = document.createElement('div');
-        questionDiv.className = 'clue-question-item';
-        questionDiv.innerHTML = `
-            <span class="question-number">${index + 1}.</span>
-            <span class="question-text">${escapeHtml(q)}</span>
-        `;
-        questionsList.appendChild(questionDiv);
-    });
 }
 
 window.applyGetAClueComplication = function(complicationType) {
@@ -1647,7 +1749,10 @@ function clearAppliedTags() {
     // Clear clicked/applied tags
     characterData.clickedTags = [];
     characterData.usedWeakness = false;
-    for (const item of [...characterData.currentStatuses, ...characterData.storyTags]) item.clicked = false;
+    for (const effect of [...characterData.currentStatuses, ...characterData.storyTags]) {
+        effect.clicked = false;
+        if (effect.excluded) effect.excluded = false;
+    }
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
 
@@ -1664,7 +1769,7 @@ function clearAppliedTags() {
 function relevantStatuses() {
     const best = new Map();
     for (const status of characterData.currentStatuses) {
-        if ((status.isTemporary || status.playerCreated) && !status.clicked) continue;
+        if (status.excluded || ((status.isTemporary || status.playerCreated) && !status.clicked)) continue;
         const value = Number(status.modifier ?? (status.positive ? status.tier : -status.tier));
         if (!Number.isFinite(value) || !value) continue;
         const sign = Math.sign(value);
@@ -1688,7 +1793,10 @@ function finishAppliedEffects(burn = false) {
     characterData.storyTags = characterData.storyTags.filter(tag =>
         burn || !tag.isTemporary || !tag.clicked);
     // The next action may have different fictional circumstances.
-    for (const effect of [...characterData.currentStatuses, ...characterData.storyTags]) effect.clicked = false;
+    for (const effect of [...characterData.currentStatuses, ...characterData.storyTags]) {
+        effect.clicked = false;
+        if (effect.excluded) effect.excluded = false;
+    }
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
     updatePowerDisplay();
@@ -2223,7 +2331,12 @@ function handleMCTagUpdate(event) {
                 ? (status ? parseTagFromMC(tag) : { name: tag, modifier: 0, isOngoing: true })
                 : tag;
             if (!parsed.name) continue;
-            local.push({ ...parsed, mcCreated: true, clicked: false });
+            const previous = existing.find(item => item.mcCreated && item.name === parsed.name &&
+                (!status || item.modifier === parsed.modifier));
+            const effect = { ...parsed, mcCreated: true, clicked: previous?.clicked ?? false };
+            if (status) effect.excluded = previous?.excluded ?? false;
+            else if (previous?.clicked) effect.modifier = previous.modifier;
+            local.push(effect);
         }
         return local;
     }
@@ -2236,34 +2349,9 @@ function handleMCTagUpdate(event) {
     updateStatusTagsDisplay();
     updateStoryTagsDisplay();
     updatePowerDisplay();
-    if (statusTags?.length) highlightResistMove();
     if (!event.detail.reset) saveToCloud();
 }
 
-/**
- * Highlight the Resist move icon when MC sends a status
- */
-function highlightResistMove() {
-    const resistIcon = document.querySelector('.move-icon[data-move="resist"]');
-    if (resistIcon) {
-        resistIcon.classList.add('resist-ready');
-
-        // Auto-remove after 30 seconds
-        setTimeout(() => {
-            resistIcon.classList.remove('resist-ready');
-        }, 30000);
-    }
-}
-
-// ================================
-// STATUS CATEGORIZATION
-// ================================
-
-/**
- * Categorizes a status by its name (positive, negative, or story tag)
- * @param {string} statusName - The name of the status (without tier number)
- * @returns {string} - 'positive', 'negative', or 'story'
- */
 function categorizeStatus(statusName) {
     // Normalize the name: lowercase and remove tier numbers (e.g., "Guilty-2" → "guilty")
     const baseName = statusName.toLowerCase().split('-')[0].trim();
@@ -2378,7 +2466,7 @@ function updateStatusTagsDisplay() {
  * @returns {HTMLElement} - The pill element
  */
 function createStatusPill(status, category) {
-    const pill = document.createElement(status.isTemporary || status.playerCreated ? 'button' : 'span');
+    const pill = document.createElement('button');
 
     // Base classes
     let pillClasses = ['tag-pill', `status-${category}`];
@@ -2392,16 +2480,17 @@ function createStatusPill(status, category) {
 
     if (status.isTemporary) pillClasses.push('temporary-tag');
     if (status.isOngoing) pillClasses.push('ongoing-tag');
-    if (status.isTemporary || status.playerCreated) {
-        pill.type = 'button';
-        pill.setAttribute('aria-pressed', String(!!status.clicked));
-        pill.title = 'Select if this status affects your action';
-        pill.onclick = () => {
-            status.clicked = !status.clicked;
-            pill.setAttribute('aria-pressed', String(status.clicked));
-            updatePowerDisplay();
-        };
-    }
+    const passive = !status.isTemporary && !status.playerCreated;
+    const selected = () => passive ? !status.excluded : !!status.clicked;
+    pill.type = 'button';
+    pill.setAttribute('aria-pressed', String(selected()));
+    pill.title = 'Select if this status affects your action';
+    pill.onclick = () => {
+        if (passive) status.excluded = !status.excluded;
+        else status.clicked = !status.clicked;
+        pill.setAttribute('aria-pressed', String(selected()));
+        updatePowerDisplay();
+    };
     pill.className = pillClasses.join(' ');
 
     const modifierStr = status.modifier
@@ -2664,6 +2753,16 @@ function readCharacter(source) {
     for (const field of ['juice', 'clues', 'pendingJuice']) {
         if (!Number.isFinite(sheet[field]) || sheet[field] < 0) sheet[field] = 0;
     }
+    sheet.clues = Math.floor(sheet.clues);
+    if (!Array.isArray(sheet.clueJournal)) sheet.clueJournal = [];
+    sheet.clueJournal = sheet.clueJournal.filter(q => typeof q?.question === 'string')
+        .map(q => ({ question: q.question, answer: typeof q.answer === 'string' ? q.answer : '' }));
+    if (Array.isArray(raw.currentClueQuestions)) {
+        for (const question of raw.currentClueQuestions) {
+            if (typeof question === 'string') sheet.clueJournal.push({ question, answer: '' });
+        }
+    }
+    delete sheet.currentClueQuestions;
     // Older exports may contain a queued house-rule spend but no preference.
     sheet.juiceHouseRule = sheet.juiceHouseRule === true;
     sheet.juice = Math.floor(sheet.juice) + Math.floor(sheet.pendingJuice);
@@ -2724,6 +2823,9 @@ function readCharacter(source) {
 
 function replaceSheet(sheet) {
     dismissJuiceDraft();
+    closeGetAClueModal();
+    cue('clueQuestionsList').replaceChildren();
+    renderCues({});
     // Theme editor handlers are bound to these four objects. Keep their
     // identities across loads so the next edit actually reaches the export.
     const bound = characterData.themes;
@@ -2947,8 +3049,12 @@ function showNotification(message) {
         position: fixed;
         top: 20px;
         right: 20px;
-        background: var(--success-green);
-        color: white;
+        background: #163247;
+        color: #fff;
+        border: 1px solid #9adfd9;
+        max-width: min(430px, calc(100vw - 40px));
+        overflow-wrap: anywhere;
+        pointer-events: none;
         padding: 15px 25px;
         border-radius: 10px;
         font-weight: bold;
@@ -3173,6 +3279,11 @@ function setupDowntime() {
 
 function updateCluesDisplay() {
     document.getElementById('cluesCount').textContent = characterData.clues;
+    cue('getAClueCluesRemaining').textContent = characterData.clues;
+    document.querySelector('#getAClueModal .btn-ask-question').disabled = !characterData.clues;
+    cue('cluesDown').disabled = !characterData.clues;
+    const count = characterData.clueJournal.length;
+    cue('openNotebook').textContent = 'Open question notebook' + (count ? ' (' + count + ')' : '');
 }
 
 function openDeepenRelationshipModal() {
@@ -3420,6 +3531,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupMiscUI();
 
     // Listen for MC tag updates
+    setupCues();
     document.addEventListener('mc-tag-update', handleMCTagUpdate);
 
     // Initial UI update
@@ -3469,7 +3581,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('rollResult').textContent = '';
         document.querySelectorAll('.move-modal, .juice-modal, .deepen-modal')
             .forEach(modal => modal.classList.add('hidden'));
-        document.querySelector('[data-move="resist"]')?.classList.remove('resist-ready');
+        renderCues({});
         handleMCTagUpdate({ detail: { reset: true, statusTags: [], storyTags: [] } });
     });
     applyMcState();

@@ -306,6 +306,25 @@
                         <audio id="musicPlayer" controls style="width: 100%; margin-top: 8px; display: none;"></audio>
                     </div>
                 </div>
+                <div class="table-cues" aria-live="polite">
+                    <article id="sharedChange" hidden>
+                        <strong>In the scene</strong>
+                        <p id="sceneResult"></p>
+                        <div id="shiftLine"><strong>What you notice</strong><p id="shiftResult"></p></div>
+                    </article>
+                    <article id="requestedMove" hidden>
+                        <strong id="movePrompt"></strong>
+                        <p>Choose the tags that matter, then roll when you’re ready.</p>
+                        <button id="prepareMove" type="button">Select this move</button>
+                    </article>
+                    <article id="reflexResult" hidden>
+                        <strong>Automatic Resist · No action needed</strong>
+                        <p id="reflexDice"></p>
+                        <small id="reflexState"></small>
+                        <button id="retryReflex" type="button" hidden>Resend same roll</button>
+                        <button id="closeReflex" type="button" hidden>Dismiss</button>
+                    </article>
+                </div>
                 <!-- Downtime Indicator -->
                 <div id="downtimeIndicator" class="downtime-indicator" style="display: none;">
                     <span>🌙 DOWNTIME ACTIVE</span>
@@ -316,7 +335,7 @@
             <!-- Core Move Selection -->
             <div class="move-selector">
                 <h3>📖 Select Your Core Move</h3>
-                <p class="move-hint">⚠️ REQUIRED: Click a move before rolling!</p>
+                <p class="move-hint">Choose a move for your action. Incoming Resist rolls happen automatically, even after you act.</p>
                 <div class="move-icons">
                     <button type="button" class="move-icon" aria-pressed="false" data-move="strike-a-pose" title="Strike a Pose">
                         <img src="images/moves/move-strike-a-pose.png" alt="Strike a Pose" class="move-image">
@@ -389,14 +408,19 @@
                         💖 Deepen Relationship<br><span class="downtime-subtitle">Gain 3 points (Clues/Juice)</span>
                     </button>
                 </div>
+            </div>
+
+            <div class="question-bank">
                 <div class="clues-tracker">
-                    <label>🔍 Clues:</label>
+                    <strong>Clues · Questions left</strong>
                     <div class="clues-display">
-                        <button id="cluesDown" class="clues-btn">−</button>
+                        <button id="cluesDown" aria-label="Adjust Clues down" class="clues-btn">−</button>
                         <span id="cluesCount" class="clues-count">0</span>
-                        <button id="cluesUp" class="clues-btn">+</button>
+                        <button id="cluesUp" aria-label="Adjust Clues up" class="clues-btn">+</button>
                     </div>
                 </div>
+                <p>Spend 1 Clue to ask the MC or another player a question. Use + or − for agreed adjustments.</p>
+                <button id="openNotebook" type="button">Open question notebook</button>
             </div>
 
             <!-- Dice Roller -->
@@ -405,8 +429,24 @@
 
                 <!-- Tag Application Instructions -->
                 <div class="tag-instructions">
-                    <p><strong>📌 Apply Tags:</strong> Click your power/weakness tags below to add to your roll (+1 or -1 each)</p>
-                    <p><strong>🔥 Burn for Guaranteed Hit:</strong> Use the button below to burn ONE tag for auto-success</p>
+                    <p><strong>📌 Apply Tags:</strong> Choose relevant power (+1) and weakness (−1) tags from your themes.</p>
+                    <p><strong>🔥 Burn for Guaranteed Hit:</strong> Burn one eligible tag for a guaranteed hit.</p>
+                </div>
+
+                <div class="roll-effects">
+                    <!-- Story Tags -->
+                    <div class="story-panel">
+                        <h3>Story Tags</h3>
+                        <p class="tag-source-note">A backstage pass can get you in (+1) or give away your cover (−1). Tap again to clear. Temporary tags last one use.</p>
+                        <div id="storyTagList" class="tag-display"></div>
+                    </div>
+
+                    <!-- Current Statuses -->
+                    <div class="status-panel">
+                        <h3>Status Tags</h3>
+                        <p class="tag-source-note">Shaken-2 costs 2 Power when it matters. Tap a condition to include or exclude it. Only the strongest help and hindrance count.</p>
+                        <div id="statusList" class="tag-display"></div>
+                    </div>
                 </div>
 
                 <div class="power-display">
@@ -600,23 +640,9 @@
         </section>
     </main>
 
-    <!-- STATUS & STORY TAGS SECTION -->
+    <!-- BURNT TAGS -->
     <section class="tags-section">
         <div class="tags-container">
-            <!-- Current Statuses -->
-            <div class="status-panel">
-                <h3>Status Tags</h3>
-                <p class="tag-source-note">⭐ MC statuses apply automatically. Select a relevant 👤 player status to use its tier.</p>
-                <div id="statusList" class="tag-display"></div>
-            </div>
-
-            <!-- Story Tags -->
-            <div class="story-panel">
-                <h3>Story Tags</h3>
-                <p class="tag-source-note">Select +1 if a story tag helps, or −1 if it hinders. Select it again to clear.</p>
-                <div id="storyTagList" class="tag-display"></div>
-            </div>
-
             <!-- Burnt Tags -->
             <div class="burnt-panel">
                 <h3>Burnt Tags</h3>
@@ -790,20 +816,22 @@
     <div id="getAClueModal" class="move-modal hidden">
         <div class="move-modal-content">
             <div class="move-modal-header">
-                <h2>🔍 GET A CLUE</h2>
-                <p class="clues-gained">You gained <span id="getAClueCluesCount">0</span> Clues!</p>
-                <p class="clues-remaining">Clues Remaining: <span id="getAClueCluesRemaining">0</span></p>
+                <h2>Get a Clue · Notebook</h2>
+                <p class="clues-gained">Questions earned · <span id="getAClueCluesCount">0</span></p>
+                <p class="clues-remaining">Questions left · <span id="getAClueCluesRemaining">0</span></p>
             </div>
 
             <div class="clue-questions-section">
-                <h3>Ask Questions (1 Clue each)</h3>
+                <h3>Ask at the table</h3>
+                <p class="notebook-help">Ask aloud or in chat for an honest answer. Your notes stay with your sheet and its exports.</p>
                 <div class="question-input-group">
-                    <input type="text" id="clueQuestionInput" class="clue-question-field" placeholder="Type your question for the MC...">
-                    <button onclick="askClueQuestion()" class="btn-ask-question">Ask Question (1 Clue)</button>
+                    <input type="text" id="clueQuestionInput" class="clue-question-field" maxlength="400" aria-label="Question" placeholder="What did the guard hide?">
+                    <button onclick="askClueQuestion()" class="btn-ask-question">Record for 1 Clue</button>
                 </div>
 
                 <div class="questions-asked">
-                    <h4>Questions Asked:</h4>
+                    <h4>What you learned</h4>
+                    <p class="notebook-help">Learned something you can use? The MC can grant a story tag when it fits.</p>
                     <div id="clueQuestionsList">
                         <p class="empty-message">No questions asked yet</p>
                     </div>
@@ -1028,7 +1056,7 @@
                     <h3 class="move-name">GET A CLUE</h3>
                     <p class="move-trigger"><strong>Trigger:</strong> Investigate, research, gather information</p>
                     <div class="move-results">
-                        <p><strong>ON A HIT (7+):</strong> Get Clues = Power. Spend each to ask MC/player a question (honest, not necessarily direct)</p>
+                        <p><strong>ON A HIT (7+):</strong> Gain Clues equal to Power, minimum 1. Spend each to ask MC/player a question (honest, not necessarily direct)</p>
                         <p><strong>ON A 7-9:</strong> MC also picks ONE complication: 🔄 Counter Question • 😰 Side Effects (tier-1 status, cannot Resist) • 🎭 Drama</p>
                         <p><strong>ON A MISS (6-):</strong> MC makes a hard move</p>
                     </div>

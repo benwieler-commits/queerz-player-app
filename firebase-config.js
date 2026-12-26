@@ -197,6 +197,9 @@ export function applyMcState() {
   const target = roster.find(p => p.sessionId && p.sessionId === uid && (!p.characterId || p.characterId === character.characterId)) ||
     roster.find(p => !p.sessionId && name && p.name === name) ||
     roster.find(p => p.name === 'ALL_PLAYERS');
+  document.dispatchEvent(new CustomEvent('mc-cues', { detail: {
+    prompts: data.prompts, sceneOutcome: data.sceneOutcome
+  } }));
   if (!target && !data.tags) return;
   document.dispatchEvent(new CustomEvent('mc-tag-update', { detail: {
     statusTags: target?.currentStatuses || target?.tags?.status || data.tags?.status || [],

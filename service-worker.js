@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'queerz-player-v';
-const CACHE_NAME = CACHE_PREFIX + '2.2.0-r2';
+const CACHE_NAME = CACHE_PREFIX + '2.2.0-r3';
 const urlsToCache = [
   './',
   './index.html',

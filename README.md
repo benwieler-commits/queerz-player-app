@@ -8,6 +8,18 @@ You can create, save and roll a character locally. To play online, open your she
 
 Only share the code with your group. Anyone signed in with the code can join an open table. Previously shared rolls remain in that table’s history.
 
+## Taking action and reacting
+
+An MC request for a regular move appears under **MC Broadcast**. Select the move, pick relevant tags and roll normally. The MC can ask someone else to act without changing the spotlight.
+
+For a resistible consequence the MC names the effect and tier. Your connected app rolls **Automatic Resist** immediately, even if you just used Strike a Pose. The MC supplies the relevant net Power for this reflex, separate from the tags and Juice you have selected for your action. The card shows the dice and result. You never have to press Roll a second time. A 10+ avoids the status, 7–9 drops one tier, and 6 or less takes the stated tier only. The MC confirms before the condition appears. Special abilities and Overdrive choices are handled at the table. Manual Resist is still available for independent rolls.
+
+### What goes where?
+
+- **Clues** count questions. A Get a Clue hit earns at least one, even at zero or negative Power. Deepen Relationship lets you divide three points between Clues and Juice. Ask the MC or player aloud or in chat. Use **Open question notebook** to spend one Clue, record the question and write down the honest answer. An answer can give you a new approach all by itself. Save or export the character to keep the notes across sessions. They are included in the full sheet and its optional backup, and omitted from the table summary.
+- **Story tags** describe something you can use in the fiction. A backstage pass may help you bluff your way past security or give away your cover. Pick +1 or −1 beside the dice only when relevant. A temporary tag lasts one use. An ongoing tag can come up again while it still makes sense. The MC can award a tag if a discovery creates an opportunity.
+- **Statuses** describe how someone is doing. Their tier sets their impact. MC conditions start selected on ordinary rolls. Tap any irrelevant condition to exclude it for the action. Only the strongest relevant help and hindrance count.
+
 ## Make your character
 
 Start with **New character** or upload a previously exported sheet. The bundled characters are examples. Enter any name, pronouns, theme names, categories, motivations, power tags and weaknesses. **Character details & portraits** includes an optional house, attack, Signature choice, notes and portrait URLs. The colour field accepts six hex digits.
