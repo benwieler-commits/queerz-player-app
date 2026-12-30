@@ -19,6 +19,8 @@ copy firebase-config.js www\
 copy table-session.js www\
 copy juice.js www\
 copy firebase-broadcast.js www\
+copy sound.js www\
+copy stage.js www\
 copy blank-character-v2.json www\
 copy favicon.ico www\
 

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'queerz-player-v';
-const CACHE_NAME = CACHE_PREFIX + '2.2.0-r3';
+const CACHE_NAME = CACHE_PREFIX + '2.2.0-r4';
 const urlsToCache = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const urlsToCache = [
   './table-session.js',
   './firebase-config.js',
   './firebase-broadcast.js',
+  './sound.js',
+  './stage.js',
   './blank-character-v2.json',
   './manifest.json'
 ];

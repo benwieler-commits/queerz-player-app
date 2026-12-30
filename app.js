@@ -2732,7 +2732,11 @@ function setupCharacterInfo() {
 // Normalize both the original rainbowThemes/realnessThemes files and
 // the current four-theme format before changing the active sheet.
 function readCharacter(source) {
-    const raw = JSON.parse(source);
+    const raw = JSON.parse(source, (key, value) => {
+        if (['__proto__', 'prototype', 'constructor'].includes(key)) throw new Error('Invalid character field.');
+        if (typeof value === 'string') return value.replaceAll('<', '‹').replaceAll('>', '›');
+        return value;
+    });
     const defaults = JSON.parse(emptySheet);
     if (!raw || typeof raw.name !== 'string') throw new Error('Expected a character name.');
     let themes = raw.themes;

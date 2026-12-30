@@ -49,6 +49,7 @@
                 <button type="submit" id="joinTable">Join table</button>
             </fieldset>
             <div id="tableConnected" hidden>
+                <button type="button" id="headerScene" class="table-btn">View scene</button>
                 <strong>At table</strong>
                 <output id="tableCode"></output>
                 <button id="copyTable" type="button">Copy code</button>
@@ -286,24 +287,32 @@
 
             <!-- MC Broadcast Section -->
             <div class="mc-broadcast">
-                <h3>📡 MC Broadcast</h3>
+                <div class="stage-bar">
+                    <h3>MC Broadcast</h3>
+                    <button class="table-btn" id="showScene" type="button" hidden>View scene</button>
+                </div>
                 <div class="broadcast-content">
                     <div class="broadcast-scene">
-                        <strong>Scene:</strong>
+                        <strong>Scene</strong>
                         <p id="sceneInfo">Waiting for scene...</p>
-                        <strong style="margin-top: 8px; display: block;">NPC/Spotlight:</strong>
+                        <strong style="margin-top: 8px; display: block;">Character</strong>
                         <p id="spotlightInfo">—</p>
                         <p id="playerSpotlight" role="status"></p>
                         <!-- Image overlay container -->
-                        <div class="scene-portrait-container">
-                            <img id="sceneImage" src="" alt="Scene" class="scene-image">
-                            <img id="spotlightPortrait" src="" alt="Spotlight Character" class="npc-portrait-overlay">
+                        <div class="scene-portrait-container" id="inlineStage" hidden>
+                            <img id="sceneImage" alt="Scene" class="scene-image">
+                            <img id="spotlightPortrait" alt="Spotlight Character" class="npc-portrait-overlay">
                         </div>
                     </div>
-                    <div class="broadcast-music">
-                        <strong>♪ Music:</strong>
-                        <p id="musicInfo">No music playing</p>
-                        <audio id="musicPlayer" controls style="width: 100%; margin-top: 8px; display: none;"></audio>
+                    <div class="broadcast-music" id="soundPanel" hidden>
+                        <strong>Table music</strong>
+                        <p id="musicInfo" role="status"></p>
+                        <audio id="musicPlayer" preload="none"></audio>
+                        <div class="table-controls">
+                            <button type="button" data-hear class="table-btn primary" hidden>Play music</button>
+                            <button type="button" data-quiet class="table-btn" aria-pressed="false">Mute this device</button>
+                            <label class="volume-row">My volume <input type="range" data-volume min="0" max="100" value="50"></label>
+                        </div>
                     </div>
                 </div>
                 <div class="table-cues" aria-live="polite">
@@ -1106,10 +1115,31 @@
         </div>
     </section>
 
-    <!-- Firebase Config -->
-    <script type="module" src="firebase-config.js"></script>
-    <!-- Firebase Broadcast -->
-    <script type="module" src="firebase-broadcast.js"></script>
+    <aside id="sceneAlert" aria-label="New MC broadcast" hidden>
+        <div><strong>MC Broadcast</strong><p id="noticeTitle" role="status"></p></div>
+        <button id="openScene" type="button" class="table-btn primary">View scene</button>
+        <button type="button" data-hear class="table-btn" hidden>Play music</button>
+        <button id="dismissScene" type="button" class="table-btn" aria-label="Dismiss broadcast notice">×</button>
+    </aside>
+
+    <dialog id="stageView" aria-labelledby="stageTitle">
+        <div class="stage-bar">
+            <h2 id="stageTitle">MC Broadcast</h2>
+            <button type="button" id="closeStage" class="table-btn">Close</button>
+        </div>
+        <div id="stageArt" hidden>
+            <img id="largeLocation" alt="">
+            <img id="largeCharacter" alt="">
+        </div>
+        <p id="artFallback" role="status"></p>
+        <div class="stage-audio" id="stageAudio" hidden>
+            <strong id="stageSong" role="status"></strong>
+            <button data-hear type="button" class="table-btn primary" hidden>Play music</button>
+            <button type="button" data-quiet class="table-btn" aria-pressed="false">Mute this device</button>
+            <label class="volume-row">My volume <input type="range" data-volume min="0" max="100" value="50"></label>
+        </div>
+    </dialog>
+
     <!-- Main App JavaScript -->
     <script type="module" src="app.js"></script>
 

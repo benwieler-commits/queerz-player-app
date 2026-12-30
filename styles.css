@@ -4722,3 +4722,118 @@ button.tag-pill { cursor: pointer; font: inherit; font-weight: bold; }
 .roll-effects .tag-pill.story-choice { background: #264765; color: #f7fcff; }
 .roll-effects .tag-pill.story-choice::before { display: none; }
 #getAClueModal .btn-ask-question:disabled, .question-bank button:disabled { opacity: .65; cursor: default; }
+
+/* === V6 STAGE VIEWER & TABLE MUSIC CONTROLS === */
+#soundPanel[hidden], #sceneAlert[hidden], #stageAudio[hidden], #stageArt[hidden],
+#inlineStage[hidden], .table-btn[hidden] { display: none !important; }
+.table-btn {
+    border: 1px solid #9189c4;
+    border-radius: 9px;
+    background: #332b59;
+    color: #fff;
+    cursor: pointer;
+    padding: .58rem .85rem;
+    font-size: .95rem;
+    font-weight: 600;
+    line-height: 1.3;
+}
+.table-btn.primary, .table-btn[aria-pressed="true"], .table-btn:hover:not([disabled]) {
+    background: #ffda4b;
+    color: #201743;
+    border-color: #ffda4b;
+}
+.table-btn:disabled { opacity: .5; cursor: default; }
+.table-btn:focus-visible { outline: 3px solid #72efed; outline-offset: 3px; }
+.table-controls, .stage-bar, .volume-row, .stage-audio {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6rem;
+}
+.stage-bar { justify-content: space-between; margin-bottom: 12px; }
+.stage-bar h3 { margin: 0; border: 0; padding: 0; }
+.volume-row { margin-top: .5rem; gap: 10px; color: #f2efff; font-size: .95rem; }
+.volume-row input { accent-color: #ffe363; max-width: 100%; }
+.mc-broadcast:has(#showScene:not([hidden])) { order: -1; }
+#mcStatus { max-width: 26rem; color: #d2f5ec; overflow-wrap: anywhere; }
+.broadcast-content { grid-template-columns: minmax(0, 1fr); }
+#inlineStage, #stageArt {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    min-height: 0;
+    width: 100%;
+    border-radius: 12px;
+    aspect-ratio: 16 / 9;
+    background: radial-gradient(ellipse at 50% 95%, #493283, #15112d);
+}
+#inlineStage .scene-image, #stageArt #largeLocation {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    position: absolute;
+    inset: 0;
+}
+#inlineStage #spotlightPortrait, #stageArt #largeCharacter {
+    position: absolute;
+    inset: auto 0 0;
+    margin: auto;
+    height: 90%;
+    width: 72%;
+    max-height: 100%;
+    max-width: 100%;
+    object-fit: contain;
+    transform: none;
+    filter: drop-shadow(0 3px 5px #080319aa);
+    border-radius: 0;
+}
+#inlineStage.solo #spotlightPortrait, #stageArt.solo #largeCharacter { height: 100%; }
+#sceneAlert {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    width: fit-content;
+    max-width: min(40rem, calc(100% - 2rem));
+    z-index: 995;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px;
+    background: #211841;
+    color: #fff;
+    border: 2px solid #ffda4b;
+    border-radius: 15px;
+    box-shadow: 0 7px 28px #07051699;
+    font-size: 1rem;
+    line-height: 1.45;
+}
+#sceneAlert > div { flex: 1 1 180px; overflow-wrap: anywhere; }
+#sceneAlert strong { color: #99f6e4; }
+#dismissScene { padding: .25rem .7rem; font-size: 1.4rem; }
+#stageView {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(94vw, 1200px, 135vh);
+    max-height: 95vh;
+    overflow: auto;
+    background: #1f183c;
+    color: white;
+    padding: 1.2rem;
+    border: 2px solid #786fa9;
+    border-radius: 18px;
+    font-size: 1rem;
+    line-height: 1.45;
+}
+#stageView::backdrop { background: rgba(4, 1, 16, .86); }
+#stageTitle { font-weight: 700; font-style: italic; font-size: clamp(1.65rem, 3vw, 2.45rem); line-height: 1.1; flex: 1; color: #ffe258; margin: 0; }
+#artFallback:not(:empty), .stage-audio, .broadcast-music .table-controls { margin-top: .9rem; }
+.stage-audio strong { margin-right: auto; color: #a9f4ea; }
+#stageView .volume-row { margin: 0; }
+@media (max-width: 620px) {
+    #sceneAlert { right: .5rem; bottom: .5rem; max-width: calc(100% - 1rem); font-size: .9rem; padding: 10px; }
+    #stageView { padding: .8rem; }
+}
+

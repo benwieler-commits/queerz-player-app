@@ -20,6 +20,8 @@ cp firebase-config.js www/
 cp table-session.js www/
 cp juice.js www/
 cp firebase-broadcast.js www/
+cp sound.js www/
+cp stage.js www/
 cp blank-character-v2.json www/
 cp favicon.ico www/ 2>/dev/null || true
 
