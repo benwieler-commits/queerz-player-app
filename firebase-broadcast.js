@@ -1,3 +1,8 @@
+import {choiceList} from './shared/actions.js';
+let reactionChoice;
+export function setReactionChoice(roll){reactionChoice=roll;}
+import {historyForSeat} from './corrections.js';
+import {publicJourney} from './shared/evolution.js';
 // ================================
 // FIREBASE BROADCAST - PLAYER APP
 // ================================
@@ -14,7 +19,7 @@ function playerTags(tags) {
   return (tags || []).filter(tag => tag && !tag.mcCreated);
 }
 
-export async function broadcastPlayerToMc(characterData) {
+export async function broadcastPlayerToMc(characterData, burnoutReceipt) {
   const table = activeTable;
   if (!table || !characterData?.name?.trim()) return false;
   
@@ -22,6 +27,12 @@ export async function broadcastPlayerToMc(characterData) {
     const playerRef = table.ref(`playerCharacters/${table.uid}`);
 
     const broadcastData = {
+      ...historyForSeat.status(table,characterData),
+      pendingChoices:choiceList(characterData,reactionChoice),
+      burnoutReceipt,
+      weaknessRequest:characterData.weaknessRequest||null,
+      weaknessReceipt:characterData.weaknessReceipt||null,
+      evolution:characterData.evolution||0,development:publicJourney(characterData),
       name: characterData.name,
       characterId: characterData.characterId || null,
       pronouns: characterData.pronouns || '',
@@ -43,11 +54,14 @@ export async function broadcastPlayerToMc(characterData) {
       selectedMove: characterData.selectedMove || null,
 
       themes: (characterData.themes || []).map(t => ({
+        weaknessTag:t.weaknessTag,moreWeaknesses:t.moreWeaknesses,burntWeakness:!!t.burntWeakness,
+        upgrades:t.upgrades||0,perks:(t.perks||[]).map(({book,name,move,detail})=>({book,name,move,detail})),
+        powerTags: t.powerTags, unlockedTags: t.unlockedTags, burntPowerTags: t.burntPowerTags,
         name: t.name || 'Unnamed Theme',
         type: t.type || 'rainbow',
         themeCategory: t.themeCategory || '',
         locked: !!t.locked,
-        growth: t.growth || 0,
+        growth: t.growth || 0,crossing:t.crossing||null,emerging:!!t.emerging&&t.powerTags.filter(v=>v.trim()).length<3,
         shade: t.shade || 0,
         release: t.release || 0
       })),
@@ -65,7 +79,7 @@ export async function broadcastPlayerToMc(characterData) {
       characterLocked: !!characterData.characterLocked
     };
 
-    await set(playerRef, broadcastData);
+    await set(playerRef, JSON.parse(JSON.stringify(broadcastData)));
     if (activeTable !== table) return false;
     broadcastCount++;
     lastBroadcastData = broadcastData;
@@ -92,7 +106,7 @@ export async function broadcastDiceRoll(roll) {
     const path = 'playerRolls/' + uid;
     const child = roll.id ? table.ref(path + '/' + roll.id) : push(table.ref(path));
     if (!roll.id) roll.id = child.key;
-    await set(child, { ...roll, sessionId: uid });
+    await set(child, JSON.parse(JSON.stringify({ ...roll, sessionId: uid })));
     return table === activeTable;
   } catch (error) {
     console.error('Dice roll sync failed', error);

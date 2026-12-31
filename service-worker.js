@@ -1,8 +1,29 @@
 const CACHE_PREFIX = 'queerz-player-v';
-const CACHE_NAME = CACHE_PREFIX + '2.2.0-r4';
+const CACHE_NAME = CACHE_PREFIX + '2.2.0-r14';
 const urlsToCache = [
   './',
   './index.html',
+  './action-centre.js',
+  './character-lock.js',
+  './corrections.js',
+  './creator.js',
+  './downtime.js',
+  './journey.js',
+  './rest-sync.js',
+  './reward-picker.js',
+  './upgrades.js',
+  './creator.html',
+  './creator.css',
+  './creator-licenses.txt',
+  './shared/actions.js',
+  './shared/burnout.js',
+  './shared/downtime.js',
+  './shared/evolution.js',
+  './shared/jump.js',
+  './shared/move-rewards.js',
+  './shared/online.css',
+  './shared/progression.js',
+
   './app.js',
   './juice.js',
   './styles.css',

@@ -107,25 +107,32 @@ export function startPlayerTables(resetSheet) {
     document.getElementById('sceneInfo').textContent = 'Waiting for scene…';
     document.getElementById('spotlightInfo').textContent = '—';
     document.getElementById('playerSpotlight').textContent = '';
-    document.getElementById('downtimeIndicator').style.display = 'none';
+
     showStage(null);
     resetSheet();
     if (!table) return;
+    let personal = {}, shared = {};
+    function combine() {
+      const players = [...(shared.players || []), personal.player].filter(Boolean);
+      liveSnapshot = {...shared, players, prompts:personal.prompts || {}};
+      applyMcState();
+    }
+    const failed = error => {
+      readError = true;
+      updateSyncBadge();
+      console.error('Cannot read table', error.code || error.name);
+    };
+    table.listen(table.ref('desk/to/' + table.uid), snapshot => {
+      personal = snapshot.val() || {};
+      combine();
+    }, failed);
     table.listen(table.ref('mcBroadcast'), snapshot => {
       readError = false;
       updateSyncBadge();
-      liveSnapshot = snapshot.val();
-      if (liveSnapshot) {
-        showStage(liveSnapshot, serverNow());
-        applyMcState();
-      } else {
-        showStage(null);
-      }
-    }, error => {
-      readError = true;
-      updateSyncBadge();
-      console.error('Cannot read MC broadcast', error.code || error.name);
-    });
+      shared = snapshot.val() || {};
+      showStage(snapshot.val(), serverNow());
+      combine();
+    }, failed);
     if (window.characterData?.name?.trim()) {
       window.broadcastPlayerToMc(window.characterData).then(sent => {
         if (!sent && activeTable === table) {
@@ -149,19 +156,12 @@ export function applyMcState() {
   const label = document.getElementById('playerSpotlight');
   if (label) label.textContent = spotlight ? 'Spotlight: ' + spotlight + (self ? ' (you)' : '') : '';
 
-  if (typeof data.downtimeUnlocked === 'boolean') {
-    const changed = character.downtimeUnlocked !== data.downtimeUnlocked;
-    character.downtimeUnlocked = data.downtimeUnlocked;
-    const indicator = document.getElementById('downtimeIndicator');
-    if (indicator) indicator.style.display = data.downtimeUnlocked ? 'block' : 'none';
-    if (changed) window.showNotification?.(data.downtimeUnlocked ? '🌙 Downtime started' : '🔒 Downtime ended');
-  }
   const roster = Array.isArray(data.players) ? data.players.filter(Boolean) : [];
   const target = roster.find(p => p.sessionId && p.sessionId === uid && (!p.characterId || p.characterId === character.characterId)) ||
     roster.find(p => !p.sessionId && name && p.name === name) ||
     roster.find(p => p.name === 'ALL_PLAYERS');
   document.dispatchEvent(new CustomEvent('mc-cues', { detail: {
-    prompts: data.prompts, sceneOutcome: data.sceneOutcome
+    prompts: data.prompts, sceneOutcome: data.sceneOutcome, spotlight, self:!!spotlight&&self
   } }));
   if (!target && !data.tags) return;
   document.dispatchEvent(new CustomEvent('mc-tag-update', { detail: {
@@ -202,7 +202,7 @@ export async function saveCharacterToCloud(characterData) {
       lastModified: Date.now()
     };
     
-    await set(charRef, dataToSave);
+    await set(charRef, JSON.parse(JSON.stringify(dataToSave)));
     console.log('☁️ Character saved to cloud:', characterData.name);
     
     // Update cloud badge
