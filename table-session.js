@@ -87,6 +87,7 @@ function exitTable(message, withdraw = false) {
         const mark = revision;
         update(ref(db, 'tables/' + previous.code), {
             ['playerCharacters/' + previous.uid]: null,
+            ['requests/' + previous.uid]: null,
             ['members/' + previous.uid]: null
         }).catch(() => {
             if (mark === revision) controls('Disconnected locally. The MC may still see your last summary.');

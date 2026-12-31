@@ -56,7 +56,7 @@ export default function Home(){
  function openSheet(key:string,raw?:string){
    if (key===hero.characterId) localStorage.removeItem(tempKey);sessionStorage.removeItem('q.import');sessionStorage.setItem('q.openNext',key);
    if(raw)sessionStorage.setItem('q.import',raw);
-   sessionStorage.setItem('q.nextCode',code.trim());location.assign('./index.html')
+   sessionStorage.setItem('q.nextCode',code.trim());location.assign(location.search==='?play=1' ? './index.html?play=1' : './index.html')
  }
  function download(){
    if(!validName())return;
