@@ -105,12 +105,9 @@ export function startPlayerTables(resetSheet) {
   mountTables(database, 'player', table => {
     liveSnapshot = null;
     updateSyncBadge();
-    document.getElementById('mcStatus').textContent = table ? 'Waiting for MC…' : 'No table joined';
-    document.getElementById('sceneInfo').textContent = 'Waiting for scene…';
-    document.getElementById('spotlightInfo').textContent = '—';
     document.getElementById('playerSpotlight').textContent = '';
-
-    showStage(null);
+    // A joined table can have no broadcast yet. Only null means we left.
+    showStage(table ? {} : null);
     resetSheet();
     if (!table) return;
     let personal = {}, shared = {};
@@ -128,7 +125,7 @@ export function startPlayerTables(resetSheet) {
     }, failed);
     table.listen(table.ref('mcBroadcast'), snapshot => {
       shared = snapshot.val() || {};
-      showStage(snapshot.val(), serverNow());
+      showStage(shared, serverNow());
       combine();
     }, failed);
     if (window.characterData?.name?.trim()) {
