@@ -62,7 +62,7 @@ aside{min-width:0;position:sticky;top:32px;padding-top:7px}
 .alias{font-size:clamp(2.25rem,3.6vw,3.1rem);color:var(--ink);margin-bottom:7px}
 .bar{background:#f4f1ff;border-top:2px solid var(--ink);padding:13px 7px}.bar button{flex:1;flex-direction:column;gap:6px;font-size:.79rem;padding:4px 0}
 .bar button+button{border-left:1px solid #ccc7e3}.bar svg{fill:#d2c6ff}
-.tools{gap:22px;justify-content:center;margin-top:30px}.tools .text,.link,footer .text{color:var(--purple)}
+.tools{flex-wrap:wrap;gap:10px 18px;justify-content:center;margin-top:30px}.tools .text,.link,footer .text{color:var(--purple)}
 .link{padding:13px 0 0;font-size:.9rem}.tabs{display:flex;gap:8px}.tabs button{flex:auto;background:var(--panel);border:1px solid var(--line);font-size:.89rem;padding:10px 4px;border-radius:10px;gap:5px}
 .row{width:100%;justify-content:space-between;text-align:left;padding:13px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .row small{display:block;margin-top:3px}.row:hover{background:var(--panel)}

@@ -25,6 +25,9 @@ function emblemUri(hero:Hero){
 }
 export default function Home(){
  const [hero,setHero]=useState(newHero),[ready,setReady]=useState(false),[step,setStep]=useState(0),[now,setNow]=useState(0),[saved,setSaved]=useState<Hero[]>([]),[msg,setMsg]=useState(""),[hex,setHex]=useState(""),[code,setCode]=useState("");
+ const importDialog=useRef<HTMLDialogElement>(null);
+ const [fileMessage,setFileMessage]=useState(''),[reading,setReading]=useState(false);
+ const sheetUrl=location.search==='?play=1'?'./index.html?play=1':'./index.html';
  const picker=useRef<HTMLInputElement>(null),drawer=useRef<HTMLDialogElement>(null),help=useRef<HTMLDialogElement>(null);
  useEffect(()=>{try{setSaved(saveList());const v=JSON.parse(localStorage.getItem(tempKey)||"null");
  const init=v?.themes?.length===4?v:{...newHero(),characterId:id()};setHero(init);setHex(init.themeColor)}
@@ -56,7 +59,7 @@ export default function Home(){
  function openSheet(key:string,raw?:string){
    if (key===hero.characterId) localStorage.removeItem(tempKey);sessionStorage.removeItem('q.import');sessionStorage.setItem('q.openNext',key);
    if(raw)sessionStorage.setItem('q.import',raw);
-   sessionStorage.setItem('q.nextCode',code.trim());location.assign(location.search==='?play=1' ? './index.html?play=1' : './index.html')
+   sessionStorage.setItem('q.nextCode',code.trim());location.assign(sheetUrl)
  }
  function download(){
    if(!validName())return;
@@ -68,13 +71,26 @@ export default function Home(){
   const value={...newHero(),characterId:id()};setHero(value);setHex(value.themeColor);setStep(0);setNow(0);setMsg("");drawer.current?.close()
  }
  async function upload(file?:File){
-  if(!file)return;
+  if(!file||reading)return;
+  if(picker.current)picker.current.value="";
+  drawer.current?.close();
+  setReading(true);
+  setFileMessage('Reading '+file.name+'…');
+  importDialog.current?.showModal();
   try{
-    if(file.size>1800000)throw Error('Choose a JSON character file under 1.8 MB.');
-    const j=JSON.parse(await file.text());if(typeof j?.name!=='string'||!j.name.trim()|| (j.themes?.length!==4 && j.rainbowThemes?.length+j.realnessThemes?.length!==4))throw Error('Choose an exported QUEERZ! character with a name and four themes.');
-    j.characterId=id();openSheet(j.characterId,JSON.stringify(j));
-  } catch(e){drawer.current?.close();setMsg(e instanceof Error?e.message:'Could not import that file.')}
-  finally{if(picker.current)picker.current.value=""}
+   if(file.size>1800000)throw Error('This file exceeds the Creator’s 1.8 MB limit. Open the Player sheet and choose Upload JSON there.');
+   const text=await file.text().catch(()=>{throw Error('Could not read this file. Save a copy to your device or paste its contents on the Player sheet.')});
+   const j=JSON.parse(text.trim());
+   if(typeof j?.name!=='string'||!j.name.trim()|| (j.themes?.length!==4 && j.rainbowThemes?.length+j.realnessThemes?.length!==4))throw Error('Choose an exported QUEERZ! character with a name and four themes.');
+   j.characterId=id();
+   setFileMessage('Opening '+j.name+' on the Player sheet…');
+   openSheet(j.characterId,JSON.stringify(j));
+  }catch(e){
+   setReading(false);
+   setFileMessage(e instanceof SyntaxError?'Invalid JSON. Use the complete file from Export JSON.':
+     e instanceof DOMException?'The browser could not transfer this file. Try Upload JSON directly on the Player sheet.':
+     e instanceof Error?e.message:'Could not import that file.');
+  }
  }
  const pickColor=(v:string)=>{setHex(v);if(/^#[0-9a-f]{6}$/i.test(v))patch({themeColor:v.toUpperCase()})};
  const progress=h.themes.filter(a=>a.name.trim()).length;
@@ -140,7 +156,7 @@ export default function Home(){
      <div className="identity"><div className="alias">{h.name.trim()||'Your hero'}</div><div>{[h.pronouns,h.houseAffiliation].filter(Boolean).join("  /  ")||'Independent hero'}</div></div>
      <div className="bar">{h.themes.map((a,i)=><button key={i} onClick={()=>{setNow(i);go(1)}} title={a.name||family(a)} aria-label={'Edit theme '+(i+1)}>{i===h.signatureThemeIndex?<Star size={20}/>:a.type==='anchor'?<Heart size={20}/>:<Sparkles size={20}/>}<span>{i===h.signatureThemeIndex?'Signature':family(a)}</span></button>)}</div>
     </div>
-    <div className="tools"><button className="text" onClick={()=>picker.current?.click()}><Upload size={17}/> Import JSON</button><button className="text" onClick={clear}><Plus size={18}/> New hero</button></div>
+    <div className="tools"><button className="text" onClick={()=>picker.current?.click()}><Upload size={17}/> Import JSON</button><button className="text" onClick={()=>location.assign(sheetUrl+'#paste-json')}>Paste JSON</button><button className="text" onClick={clear}><Plus size={18}/> New hero</button></div>
     <input ref={picker} type="file" accept=".json,application/json" hidden onChange={e=>upload(e.target.files?.[0])}/>
    </aside></div>
    <footer>QUEERZ! <span>Online playtest</span><button className="text" onClick={()=>save(false)}><Save size={16}/> Save in this browser</button></footer>
@@ -149,6 +165,14 @@ export default function Home(){
    {saved.length===0&&<p>No heroes saved yet. Give your hero a name and choose Skip to sheet to save a first draft.</p>}
    {saved.map(s=><button key={s.characterId} className="row" onClick={()=>openSheet(s.characterId)}><span><strong>{s.name}</strong><small>{s.pronouns||"Hero"} · {s.characterId.slice(-4)}</small></span><ChevronRight/></button>)}
    <div className="actions"><button className="sub" onClick={()=>picker.current?.click()}>Import JSON</button><button className="primary" onClick={clear}>New hero</button></div>
+   <button className="text" onClick={()=>location.assign(sheetUrl+'#paste-json')}>Paste JSON on Player sheet</button>
+  </dialog>
+  <dialog ref={importDialog} aria-labelledby="importTitle" onCancel={e=>{if(reading)e.preventDefault()}}>
+   <h2 id="importTitle">Import character</h2>
+   <p role="status" style={{overflowWrap:'anywhere'}}>{fileMessage}</p>
+   {!reading&&<><div className="actions"><button className="sub" onClick={()=>importDialog.current?.close()}>Close</button>
+    <button className="primary" onClick={()=>picker.current?.click()}>Try again</button></div>
+    <p><a href={sheetUrl}>Open Player sheet</a> · <a href={sheetUrl+'#paste-json'}>Paste JSON</a></p></>}
   </dialog>
   <dialog ref={help}><div className="top"><h2>First session</h2><button aria-label="Close" onClick={()=>help.current?.close()}><X/></button></div>
    <h3>Make a hero</h3><p>Name your character and choose an emblem. Build four themes or select Skip to sheet to explore the moves first. A Rainbow theme describes your heroic side. A Realness theme describes life outside the mask.</p>

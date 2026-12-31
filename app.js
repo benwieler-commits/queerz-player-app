@@ -2924,6 +2924,9 @@ function readCharacter(source) {
         return value;
     });
     const defaults = JSON.parse(emptySheet);
+    if (raw?.campaign && Array.isArray(raw.players)) {
+        throw new Error('This is an MC campaign save. Choose a character file from Export JSON on the Player sheet.');
+    }
     if (!raw || typeof raw.name !== 'string') throw new Error('Expected a character name.');
     let themes = raw.themes;
     if (!themes && Array.isArray(raw.rainbowThemes) && Array.isArray(raw.realnessThemes)) {
@@ -3025,7 +3028,7 @@ function replaceSheet(sheet) {
     clearReward();
     ruling=null;
     document.querySelector('.earned-growth')?.remove();
-    document.querySelector('dialog.grow-dialog[open]')?.close();
+    document.querySelector('dialog.grow-dialog[open]:not(#pasteDialog)')?.close();
     cue('burnStatus').textContent = '';
     dismissJuiceDraft();
     closeGetAClueModal();
@@ -3048,6 +3051,7 @@ function replaceSheet(sheet) {
 
 function openSheet(text) {
     const imported = readCharacter(text);
+    document.getElementById('importStatus').hidden = true;
     const previous = JSON.parse(JSON.stringify(characterData));
     try {
         replaceSheet(imported);
@@ -3119,6 +3123,7 @@ function setupFileHandling() {
     setupDeviceSheets();
     document.getElementById('newCharacterBtn').addEventListener('click', () => {
         if (!confirm('Start a blank character? Export any changes you want to keep first.')) return;
+        document.getElementById('importStatus').hidden = true;
         replaceSheet(readCharacter(emptySheet));
         activeTable?.sharePresence(null);
         clearTimeout(saveTimeout);
@@ -3127,24 +3132,71 @@ function setupFileHandling() {
     const uploadInput = document.getElementById('characterUpload');
     const exportBtn = document.getElementById('exportBtn');
 
-    uploadInput.addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            const table = activeTable;
-            reader.onload = (event) => {
-                if (table !== activeTable) return showNotification('Table changed. Open the sheet again to share it here.');
-                try {
-                    openSheet(event.target.result);
-                    uploadInput.value = '';
-                    alert('✅ Character loaded successfully!');
-                } catch (error) {
-                    alert('❌ Error loading character file: ' + error.message);
-                }
-            };
-            reader.readAsText(file);
+    const pick = document.getElementById('pickCharacter');
+    const paste = document.getElementById('pasteCharacter');
+    const dialog = document.getElementById('pasteDialog');
+    const input = document.getElementById('pasteText');
+    const pasteError = document.getElementById('pasteError');
+    const status = document.getElementById('importStatus');
+    function announce(message) {
+        status.textContent = message;
+        status.hidden = !message;
+    }
+    function loadText(text) {
+        if (!text.trim()) throw new Error('The character file is empty.');
+        try {
+            openSheet(text.trim());
+        } catch (error) {
+            if (error instanceof SyntaxError) throw new Error('Invalid JSON. Use the complete file from Export JSON.');
+            throw error;
+        }
+        announce('Loaded ' + (characterData.name.trim() || 'a blank character') + '. Choose Save character to keep a copy in this browser.');
+    }
+    pick.addEventListener('click', () => uploadInput.click());
+    uploadInput.addEventListener('change', async () => {
+        const file = uploadInput.files[0];
+        if (!file) return;
+        // Clear immediately so the same file can be retried after any failure.
+        uploadInput.value = '';
+        const table = activeTable;
+        const hero = characterData.characterId;
+        pick.disabled = paste.disabled = true;
+        announce('Reading ' + file.name + '…');
+        try {
+            const text = await file.text().catch(() => {
+                throw new Error('Could not read this file. Save it to this device and try again, or use Paste JSON.');
+            });
+            if (table !== activeTable || hero !== characterData.characterId) {
+                throw new Error('The table or character changed. Choose the file again.');
+            }
+            loadText(text);
+            alert('✅ Character loaded successfully!');
+        } catch (error) {
+            announce('Could not load ' + file.name + '. ' + error.message);
+            alert(status.textContent);
+        } finally {
+            pick.disabled = paste.disabled = false;
         }
     });
+    paste.addEventListener('click', () => {
+        pasteError.hidden = true;
+        dialog.showModal();
+    });
+    dialog.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        try {
+            loadText(input.value);
+            dialog.close();
+        } catch (error) {
+            pasteError.textContent = error.message;
+            pasteError.hidden = false;
+        }
+    });
+    dialog.addEventListener('close', () => { input.value = ''; });
+    document.getElementById('cancelPaste').addEventListener('click', () => dialog.close());
+    pick.disabled = paste.disabled = false;
+    announce('');
+    if (location.hash === '#paste-json') paste.click();
 
     exportBtn.addEventListener('click', () => {
         const portable={...characterData};
@@ -3869,12 +3921,20 @@ function restoreFromCreator(){
             sessionStorage.removeItem('q.import');
             openSheet(raw);
             document.getElementById('saveDevice').click();
+            const notice = document.getElementById('importStatus');
+            notice.textContent = 'Loaded ' + characterData.name + ' from the Creator.';
+            notice.hidden = false;
         } else if(id) {
             const list = JSON.parse(localStorage.getItem('queerz-player-sheets-v1')||'[]');
             const row=list.find(s=>s.characterId===id);
             if(row) openSheet(JSON.stringify(row));
         }
-    } catch(e){alert('Could not load that character. '+e.message);}
+    } catch (error) {
+        const notice = document.getElementById('importStatus');
+        notice.textContent = 'Could not load that character. ' + error.message;
+        notice.hidden = false;
+        alert(notice.textContent);
+    }
     document.getElementById('fastSave').onclick=()=>document.getElementById('saveDevice').click();
     document.getElementById('returnToCreator').onclick=()=>{
         if (!confirm('Return to the creator? Save or export any changes first.'))return;
