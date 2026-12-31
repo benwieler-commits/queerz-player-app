@@ -2900,6 +2900,7 @@ function setupCharacterInfo() {
         characterData.name = nameInput.value;
         // Store character name in localStorage for MC broadcast matching
         localStorage.setItem('currentCharacterName', nameInput.value);
+        if (!nameInput.value.trim()) activeTable?.sharePresence(null);
         applyMcState();
         saveToCloud();
     });
@@ -3050,6 +3051,9 @@ function openSheet(text) {
     const previous = JSON.parse(JSON.stringify(characterData));
     try {
         replaceSheet(imported);
+        if (previous.characterId !== imported.characterId || !characterData.name.trim()) {
+            activeTable?.sharePresence(null);
+        }
         historyForSeat.reset(activeTable,characterData);
     } catch (error) {
         replaceSheet(previous);
@@ -3075,17 +3079,28 @@ function setupDeviceSheets() {
         }
         open.disabled = !sheets.length;
     }
-    document.getElementById('saveDevice').addEventListener('click', () => {
-        if (!characterData.name.trim()) return showNotification('Add a character name first.');
+    function saveDevice() {
+        if (!characterData.name.trim()) {
+            showNotification('Add a character name first.');
+            return false;
+        }
         try {
             const others = read().filter(sheet => sheet.characterId !== characterData.characterId);
             localStorage.setItem(key, JSON.stringify([characterData, ...others]));
             refresh();
             rememberActive();
             showNotification('Saved in this browser.');
+            return true;
         } catch (error) {
             alert('Could not save in this browser. Export JSON to keep your changes.');
+            return false;
         }
+    }
+    document.getElementById('saveDevice').addEventListener('click', saveDevice);
+    document.getElementById('saveLeave').addEventListener('click', () => {
+        if (!activeTable) return;
+        if (!confirm('Save this sheet in this browser and leave? Finish pending choices first. A save does not include open prompts or undo history.')) return;
+        if (saveDevice()) document.getElementById('leaveTable').click();
     });
     open.addEventListener('click', () => {
         if (!confirm('Open this character? Save or export any changes you want to keep first.')) return;
@@ -3105,6 +3120,7 @@ function setupFileHandling() {
     document.getElementById('newCharacterBtn').addEventListener('click', () => {
         if (!confirm('Start a blank character? Export any changes you want to keep first.')) return;
         replaceSheet(readCharacter(emptySheet));
+        activeTable?.sharePresence(null);
         clearTimeout(saveTimeout);
         document.getElementById('characterName').focus();
     });

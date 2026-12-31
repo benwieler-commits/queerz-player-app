@@ -74,6 +74,7 @@ export async function broadcastPlayerToMc(characterData, burnoutReceipt) {
       allStatusTags: characterData.currentStatuses || [],
       allStoryTags: characterData.storyTags || [],
 
+      tracksPresence: true,
       lastBroadcast: Date.now(),
       sessionId: table.uid,
       characterLocked: !!characterData.characterLocked
@@ -81,6 +82,10 @@ export async function broadcastPlayerToMc(characterData, burnoutReceipt) {
 
     await set(playerRef, JSON.parse(JSON.stringify(broadcastData)));
     if (activeTable !== table) return false;
+    // The player can change or clear a sheet while this write is in flight.
+    if (characterData.characterId === broadcastData.characterId && characterData.name?.trim()) {
+      table.sharePresence(broadcastData.characterId);
+    }
     broadcastCount++;
     lastBroadcastData = broadcastData;
 

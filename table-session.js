@@ -1,6 +1,6 @@
 // Shared by the MC and Player builds. A table object represents one admission.
 // Capture it before asynchronous work so a later join cannot redirect a write.
-import { ref, get, set, update, onValue } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import { ref, get, set, update, onValue, onDisconnect } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const valid = code => /^[A-HJ-NP-Z2-9]{16}$/.test(code);
@@ -50,6 +50,45 @@ function rememberHostCode(code) {
         localStorage.setItem(key, [...new Set(previous)].join(','));
     }
     for (const item of new Set(previous)) list.appendChild(new Option(display(item), display(item)));
+}
+
+// Never delete a sheet on disconnect. Each connection owns only its marker.
+// A late cleanup cannot remove the marker for a newer tab or character.
+function trackConnection(table) {
+    let sharedId = null;
+    let current = null;
+    const warning = el('presenceWarning');
+    function clear() {
+        const old = current;
+        current = null;
+        warning.hidden = true;
+        if (old && online) {
+            set(old.path, null).then(() => old.cleanup.cancel()).catch(() => {
+                // Leave server cleanup armed if removal was unsuccessful.
+            });
+        }
+    }
+    async function sync(characterId = sharedId) {
+        sharedId = characterId;
+        if (!online || !sharedId || activeTable !== table) return clear();
+        if (current?.id === sharedId) return;
+        clear();
+        const path = table.ref('presence/' + table.uid + '/' + crypto.randomUUID());
+        const entry = {id: sharedId, path, cleanup: onDisconnect(path)};
+        current = entry;
+        try {
+            await entry.cleanup.remove();
+            if (entry !== current || activeTable !== table || !online) return;
+            await set(path, entry.id);
+            // A queued write may have crossed a reconnect.
+            if (entry !== current) await set(path, null);
+        } catch {
+            if (entry !== current) return;
+            current = null;
+            warning.hidden = false;
+        }
+    }
+    return {sync, clear};
 }
 
 function makeTable(code, uid) {
@@ -115,8 +154,14 @@ function makeTable(code, uid) {
             if (!online || pending || activeTable !== table) return;
             for (const feed of [...feeds]) if (feed.state === 'failed') feed.start();
         },
-        detach() { for (const feed of feeds) feed.stop(); }
+        sharePresence(id) { presence.sync(id); },
+        reconnect() { presence.sync(); },
+        detach() {
+            presence.clear();
+            for (const feed of feeds) feed.stop();
+        }
     };
+    const presence = trackConnection(table);
     return Object.freeze(table);
 }
 
@@ -234,6 +279,7 @@ function resumeTab() {
 }
 
 export function tableConnection(uid, connected) {
+    const changed = online !== connected;
     online = connected;
     if (!connected && pending && !activeTable) {
         revision++;
@@ -254,6 +300,7 @@ export function tableConnection(uid, connected) {
         identity = uid;
         if (onChange && isHost) rememberHostCode();
     }
+    if (changed) activeTable?.reconnect();
     controls();
     resumeTab();
 }
