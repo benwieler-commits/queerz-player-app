@@ -32,8 +32,9 @@
     <header class="app-header">
         <h1 class="app-title">QUEERZ! <small>PLAYER SHEET</small></h1>
         <div class="header-controls"><button id="returnToCreator" class="btn-upload">Creator</button><button id="fastSave" class="btn-save">Save character</button>
-            <label for="characterUpload" class="btn-upload">📁 Upload JSON</label>
-            <input type="file" id="characterUpload" accept=".json" style="display: none;">
+            <button type="button" id="pickCharacter" class="btn-upload" disabled>📁 Upload JSON</button>
+            <input type="file" id="characterUpload" accept=".json,application/json" hidden>
+            <button type="button" id="pasteCharacter" class="btn-upload" disabled>Paste JSON</button>
             <button id="newCharacterBtn" class="btn-save">＋ New character</button>
             <button id="exportBtn" class="btn-save">💾 Export JSON</button>
             <button id="sendToMcBtn" class="btn-send-mc">📤 Send to MC</button>
@@ -41,6 +42,7 @@
             <button id="portraitToggle" class="btn-toggle">📸 Toggle Portrait</button>
             <button id="cloudSyncToggle" class="btn-cloud cloud-disabled">☁️ Cloud: OFF</button>
         </div>
+        <p id="importStatus" role="status">Preparing character import… If this message stays here, check your connection and reload the sheet.</p>
         <form id="tableForm" aria-label="Multiplayer table">
             <fieldset id="tableEntry" disabled>
                 <label for="tableInput">Table code</label>
@@ -72,6 +74,16 @@
             </label>
         </div>
     </header>
+
+    <dialog id="pasteDialog" aria-labelledby="pasteTitle" class="grow-dialog">
+        <form>
+            <h2 id="pasteTitle">Paste character JSON</h2>
+            <label for="pasteText">Open the character file in a text editor and paste its entire contents here.</label>
+            <textarea id="pasteText" rows="8" spellcheck="false" autocomplete="off" required autofocus></textarea>
+            <p id="pasteError" role="alert" hidden></p>
+            <footer><button type="button" class="grow-button" id="cancelPaste">Cancel</button><button type="submit" class="grow-button gold">Load character</button></footer>
+        </form>
+    </dialog>
 
     <section id="restBar" class="rest-bar" aria-label="Downtime">
         <button class="grow-button" id="restOpen" type="button" aria-haspopup="dialog">Downtime</button>

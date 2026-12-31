@@ -1,5 +1,11 @@
 # QUEERZ! Player Companion App v2
 
+## V16.1 · Load a character
+
+1. Save or export your current hero before switching. On the [Player sheet](index.html), choose **Upload JSON**. From the [Creator](creator.html), choose **My heroes** and then **Import JSON**. A campaign save belongs in the MC app.
+2. If a file will not open, save a local copy and try again. For files larger than the Creator’s 1.8 MB limit, go straight to the Player sheet. You can also open the file in a text editor, copy all the text, choose [Paste JSON](index.html#paste-json) and select **Load character**.
+3. Check the loaded name, then choose **Save character** to keep the sheet in this browser. To share your hero, enter the MC’s code and choose **Join table**. Switching characters at a live table shares the new named character with the MC.
+
 ## V16 · Take a break and return
 
 - If your connection drops, keep the sheet open. The MC sees **Away** once the disconnect registers. Wait for **Live sync** and check your last roll together.

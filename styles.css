@@ -4722,3 +4722,21 @@ button.tag-pill { cursor: pointer; font: inherit; font-weight: bold; }
 .roll-effects .tag-pill.story-choice { background: #264765; color: #f7fcff; }
 .roll-effects .tag-pill.story-choice::before { display: none; }
 #getAClueModal .btn-ask-question:disabled, .question-bank button:disabled { opacity: .65; cursor: default; }
+
+#importStatus {
+    flex: 1 0 100%;
+    background: #342b59;
+    border-left: 4px solid #ffdc46;
+    padding: .7rem 1rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+#pasteText {
+    width: 100%;
+    resize: vertical;
+    padding: .7rem;
+    background: #171332;
+    color: white;
+    border: 1px solid #968bca;
+    border-radius: 7px;
+}
