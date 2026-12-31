@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'queerz-player-v';
-const CACHE_NAME = CACHE_PREFIX + '2.2.0-r14';
+const CACHE_NAME = CACHE_PREFIX + '2.2.0-r14.1';
 const urlsToCache = [
   './',
   './index.html',
@@ -28,7 +28,8 @@ const urlsToCache = [
   './juice.js',
   './styles.css',
   './table-session.js',
-  './firebase-config.js',
+  // Bypass the HTTP cache when installing a new Firebase configuration.
+  new Request(new URL('./firebase-config.js', self.registration.scope), { cache: 'reload' }),
   './firebase-broadcast.js',
   './sound.js',
   './stage.js',
