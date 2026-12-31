@@ -28,6 +28,14 @@ function controls(message) {
     el('tableEntry').disabled = pending || !identity || !online;
     if (isHost) el('pauseTable').disabled = pending || !online;
     if (message !== undefined) el('tableMessage').textContent = message;
+    const failed = activeTable?.syncState === 'failed';
+    const disconnected = activeTable && !online;
+    el('retrySync').hidden = !failed || !online || pending;
+    el('tableMessage').hidden = !!disconnected || failed;
+    el('syncHint').hidden = !disconnected && !failed;
+    el('syncHint').textContent = disconnected
+        ? 'Offline. Keep this tab open while it reconnects.'
+        : failed ? 'Some table updates stopped. Retry sync or check Firebase permissions.' : '';
 }
 
 function rememberHostCode(code) {
@@ -45,27 +53,69 @@ function rememberHostCode(code) {
 }
 
 function makeTable(code, uid) {
-    const stops = new Set();
+    // Each subscription must deliver its own first snapshot. A healthy scene
+    // feed cannot clear an error on the private prompt or downtime feed.
+    const feeds = new Set();
+    let state = 'waiting';
+    function refresh() {
+        if (activeTable !== table) return;
+        const current = [...feeds];
+        const next = current.some(feed => feed.state === 'failed') ? 'failed'
+            : current.some(feed => feed.state === 'waiting') ? 'waiting' : 'ready';
+        if (state === next) return;
+        state = next;
+        controls();
+        window.dispatchEvent(new Event('tableSyncChanged'));
+    }
     const table = {
         code, uid,
+        get syncState() { return state; },
         ref(path) { return ref(db, 'tables/' + code + '/' + path); },
         listen(source, next, failed) {
-            const off = onValue(source, value => {
-                if (activeTable === table) next(value);
-            }, error => {
-                // Rules can revoke access a moment before the pause event
-                // arrives. Give that event a chance to close this session.
-                if (pausing === table) return;
-                setTimeout(() => {
-                    if (activeTable === table) failed?.(error);
-                }, 200);
-            });
-            const stop = () => { stops.delete(stop); off(); };
-            if (activeTable === table) stops.add(stop);
-            else off();
+            const feed = { state: 'waiting', start, stop };
+            let generation = 0;
+            let off;
+            function stop() {
+                if (!feeds.delete(feed)) return;
+                generation++;
+                off?.();
+                refresh();
+            }
+            function start() {
+                if (activeTable !== table || !feeds.has(feed)) return;
+                const attempt = ++generation;
+                const current = () => activeTable === table && generation === attempt;
+                off?.();
+                feed.state = 'waiting';
+                refresh();
+                const unsubscribe = onValue(source, value => {
+                    if (!current()) return;
+                    next(value);
+                    if (current() && feed.state !== 'ready') {
+                        feed.state = 'ready';
+                        refresh();
+                    }
+                }, error => {
+                    // A pause may revoke access just before info/open changes.
+                    setTimeout(() => {
+                        if (!current() || pausing === table) return;
+                        feed.state = 'failed';
+                        refresh();
+                        failed?.(error);
+                    }, 200);
+                });
+                if (current()) off = unsubscribe;
+                else unsubscribe();
+            }
+            feeds.add(feed);
+            start();
             return stop;
         },
-        detach() { for (const stop of stops) stop(); }
+        retry() {
+            if (!online || pending || activeTable !== table) return;
+            for (const feed of [...feeds]) if (feed.state === 'failed') feed.start();
+        },
+        detach() { for (const feed of feeds) feed.stop(); }
     };
     return Object.freeze(table);
 }
@@ -221,6 +271,7 @@ export function mountTables(database, role, changed) {
         el('createTable').addEventListener('click', () => enter(true));
         el('pauseTable').addEventListener('click', pause);
     }
+    el('retrySync').addEventListener('click', () => activeTable?.retry());
     el('leaveTable').addEventListener('click', () => exitTable(
         isHost ? 'Left table. The code stays open for players.' : 'Left table. Your sheet stays on screen.', true));
     el('copyTable').addEventListener('click', async () => {

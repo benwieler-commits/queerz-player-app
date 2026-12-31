@@ -49,7 +49,7 @@ export function playerDowntime(s,refresh,notify,spend,changed){
    if(e?.state==='done'&&e.kind==='care'&&e.characterId===s.characterId)notify(describe(e));
    last=sig;
   }
-  if(round?.id!==value?.id)warning='';
+  if(round?.id!==value?.id||warning==='Could not read downtime.')warning='';
   round=value;
   s.downtimeUnlocked=!!value?.open;
   if(e?.state==='applying'&&e.kind!=='care')deliver(e);

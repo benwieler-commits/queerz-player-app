@@ -1,5 +1,11 @@
 # QUEERZ! Player Companion App v2
 
+## V15 · Recover a live table
+
+- **Syncing…** means the app is waiting for the first updates. **Live sync** means the table is connected and the active subscriptions have returned data. It cannot verify database security or tell you whether a particular write arrived.
+- **Offline** means you should keep the tab open and wait. Firebase reconnects automatically. Check the last roll together before rolling again.
+- **Retry sync** restarts only the interrupted subscriptions. It leaves the table, character and open choices in place. If errors continue, save or export progress and ask the MC to check table access and Firebase rules. Reloading can lose unfinished choices.
+
 ## V14 · Start here
 
 - Open [the guided creator](creator.html) to make your own hero, or use [the full character sheet](index.html) to play, import a sheet or manage saved characters. Save and export your work before changing browsers. The preview and this site have separate storage.
@@ -7,7 +13,7 @@
 - Review your Juice choices before confirming. The sheet tracks improvements, Overdrive, Growth and theme changes. Open Downtime when the MC starts a break.
 - For an accidental change, tell the MC immediately and leave the sheet open. The MC can request an undo of the latest eligible change. Later edits and reloading the sheet may make that undo unavailable.
 
-Use [the matching MC branch](https://github.com/benwieler-commits/queerz-mc-app/tree/feat/v14-firebase-companions) and [local Firebase instructions](https://github.com/benwieler-commits/queerz-mc-app/blob/feat/v14-firebase-companions/tests/README.md). The [creator bundle](creator-build.md) is included for static hosting and Capacitor. Both clients use Firebase directly. New table codes are required when moving from the preview.
+Use [the matching MC branch](https://github.com/benwieler-commits/queerz-mc-app/tree/main) and [local Firebase instructions](https://github.com/benwieler-commits/queerz-mc-app/blob/main/tests/README.md). The [creator bundle](creator-build.md) is included for static hosting and Capacitor. Both clients use Firebase directly. New table codes are required when moving from the preview.
 
 ## 2.2.0 · Join an MC’s table
 
@@ -39,7 +45,7 @@ The folio uses the Creator Guide's four themes. Standard characters have at leas
 
 **Cloud** controls the full sheet backup and defaults off unless you previously enabled it. While joined, a named character shares its summary, including the current portrait, themes, status and story tags, and its rolls. Notes stay out of this summary. Each Firebase login has one seat per table. The private backup setting is independent.
 
-For local playtesting, use the [Firebase emulator setup in the MC repository](https://github.com/benwieler-commits/queerz-mc-app/tree/feat/v14-firebase-companions/tests). Both builds need the matching MC database rules before production rollout. Opening this app directly still uses the configured project.
+For local playtesting, use the [Firebase emulator setup in the MC repository](https://github.com/benwieler-commits/queerz-mc-app/tree/main/tests). Both builds need the matching MC database rules before production rollout. Opening this app directly still uses the configured project.
 
 ---
 
