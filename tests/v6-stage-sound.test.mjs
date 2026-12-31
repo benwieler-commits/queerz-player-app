@@ -95,7 +95,7 @@ test('Player sound seeks on late join, recovers from autoplay denial, and discar
 
 test('Player service worker refreshes cache and precaches all static modules for Capacitor/PWA', async () => {
     const handlers = {};
-    const current = new Set(['queerz-player-v2.2.0-r15', 'queerz-mc-v2.2.0-r5']);
+    const current = new Set(['queerz-player-v2.2.0-r15.1', 'queerz-mc-v2.2.0-r5']);
     const scope = 'https://example.org/queerz-player-app/';
     const caches = {
         keys: async () => [...current],
@@ -128,7 +128,7 @@ test('Player service worker refreshes cache and precaches all static modules for
         await wait;
     }
     assert.ok(claimed);
-    assert.deepEqual(current, new Set(['queerz-mc-v2.2.0-r5', 'queerz-player-v2.2.0-r15.1']));
+    assert.deepEqual(current, new Set(['queerz-mc-v2.2.0-r5', 'queerz-player-v2.2.0-r16']));
 
     const html = readFileSync(resolve(root, 'index.html'), 'utf8');
     const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"/g)].map(m => m[1]);

@@ -1,5 +1,12 @@
 # QUEERZ! Player Companion App v2
 
+## V16 · Take a break and return
+
+- If your connection drops, keep the sheet open. The MC sees **Away** once the disconnect registers. Wait for **Live sync** and check your last roll together.
+- To stop playing, finish open choices, then use **Save & leave**. This saves the character in this browser before leaving. If the save fails, you stay at the table. Export JSON as a backup before changing devices or clearing browser data.
+- To return, use the same browser profile, select your saved hero and choose **Open selected character**. Join with the MC’s table code. Open prompts and undo history are not part of the save.
+- If you see **Presence unavailable**, try **Send to MC**. Ask the MC to check the V16 database rules if it persists.
+
 ## V15 · Recover a live table
 
 - **Syncing…** means the app is waiting for the first updates. **Live sync** means the table is connected and the active subscriptions have returned data. It cannot verify database security or tell you whether a particular write arrived.
