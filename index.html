@@ -25,13 +25,13 @@
     <link rel="apple-touch-icon" sizes="152x152" href="./icons/icon-152x152.png">
     <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192x192.png">
 
-    <link rel="stylesheet" href="styles.css">
-</head>
-<body>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="shared/online.css"><meta name="referrer" content="no-referrer"></head>
+<body class="play">
     <!-- HEADER -->
     <header class="app-header">
-        <h1 class="app-title">🌈 QUEERZ! Player Companion</h1>
-        <div class="header-controls">
+        <h1 class="app-title">QUEERZ! <small>PLAYER SHEET</small></h1>
+        <div class="header-controls"><button id="returnToCreator" class="btn-upload">Creator</button><button id="fastSave" class="btn-save">Save character</button>
             <label for="characterUpload" class="btn-upload">📁 Upload JSON</label>
             <input type="file" id="characterUpload" accept=".json" style="display: none;">
             <button id="newCharacterBtn" class="btn-save">＋ New character</button>
@@ -48,14 +48,13 @@
                     autocapitalize="characters" autocomplete="off" aria-describedby="tableMessage">
                 <button type="submit" id="joinTable">Join table</button>
             </fieldset>
-            <div id="tableConnected" hidden>
-                <button type="button" id="headerScene" class="table-btn">View scene</button>
+            <div id="tableConnected" hidden><button type="button" id="headerScene" class="table-btn">View scene</button>
                 <strong>At table</strong>
                 <output id="tableCode"></output>
                 <button id="copyTable" type="button">Copy code</button>
                 <button id="leaveTable" type="button">Leave table</button>
             </div>
-            <span id="tableMessage" role="status">Joining shares your character summary, statuses and rolls with this MC.</span>
+            <span id="tableMessage" role="status">Play solo or enter your MC’s code. Joining shares your summary, statuses and rolls.</span>
         </form>
         <div class="sync-status">
             <span id="cloudBadge" class="badge cloud-offline">☁️</span>
@@ -70,6 +69,10 @@
         </div>
     </header>
 
+    <section id="restBar" class="rest-bar" aria-label="Downtime">
+        <button class="grow-button" id="restOpen" type="button" aria-haspopup="dialog">Downtime</button>
+        <span id="restStatus" role="status"></span>
+    </section>
     <!-- MAIN FOLIO LAYOUT -->
     <main class="folio-container">
 
@@ -287,10 +290,7 @@
 
             <!-- MC Broadcast Section -->
             <div class="mc-broadcast">
-                <div class="stage-bar">
-                    <h3>MC Broadcast</h3>
-                    <button class="table-btn" id="showScene" type="button" hidden>View scene</button>
-                </div>
+                <div class="stage-bar"><h3>MC Broadcast</h3><button class="table-btn" id="showScene" type="button" hidden>View scene</button></div>
                 <div class="broadcast-content">
                     <div class="broadcast-scene">
                         <strong>Scene</strong>
@@ -309,9 +309,9 @@
                         <p id="musicInfo" role="status"></p>
                         <audio id="musicPlayer" preload="none"></audio>
                         <div class="table-controls">
-                            <button type="button" data-hear class="table-btn primary" hidden>Play music</button>
-                            <button type="button" data-quiet class="table-btn" aria-pressed="false">Mute this device</button>
-                            <label class="volume-row">My volume <input type="range" data-volume min="0" max="100" value="50"></label>
+                          <button type="button" data-hear class="table-btn primary" hidden>Play music</button>
+                          <button type="button" data-quiet class="table-btn">Mute this device</button>
+                          <label class="volume-row">My volume <input type="range" data-volume min="0" max="100" value="50"></label>
                         </div>
                     </div>
                 </div>
@@ -333,11 +333,6 @@
                         <button id="retryReflex" type="button" hidden>Resend same roll</button>
                         <button id="closeReflex" type="button" hidden>Dismiss</button>
                     </article>
-                </div>
-                <!-- Downtime Indicator -->
-                <div id="downtimeIndicator" class="downtime-indicator" style="display: none;">
-                    <span>🌙 DOWNTIME ACTIVE</span>
-                    <p>You may update Growth/Shade/Release tracks</p>
                 </div>
             </div>
 
@@ -405,19 +400,6 @@
                 </div>
             </div>
 
-
-            <!-- Downtime Section (NEW) -->
-            <div class="downtime-section">
-                <h3>🌙 Downtime Moves</h3>
-                <div class="downtime-buttons">
-                    <button id="downtimePrepareBtn" class="btn-downtime-prepare">
-                        ✨ Prepare for Action<br><span class="downtime-subtitle">Gain 3 Juice</span>
-                    </button>
-                    <button id="downtimeDeepenBtn" class="btn-downtime-deepen">
-                        💖 Deepen Relationship<br><span class="downtime-subtitle">Gain 3 points (Clues/Juice)</span>
-                    </button>
-                </div>
-            </div>
 
             <div class="question-bank">
                 <div class="clues-tracker">
@@ -656,7 +638,7 @@
             <div class="burnt-panel">
                 <h3>Burnt Tags</h3>
                 <div id="burntTagList" class="tag-display"></div>
-                <button id="recoverBtn" class="btn-recover">Recover All Burnt Tags</button>
+                <button id="recoverBtn" class="btn-recover">Recover in downtime</button>
             </div>
         </div>
     </section>
@@ -722,105 +704,6 @@
     </dialog>
 
     <!-- SLAY UPGRADES MODAL -->
-    <div id="slayUpgradesModal" class="move-modal hidden">
-        <div class="move-modal-content">
-            <div class="move-modal-header">
-                <h2>⚔️ SLAY - Choose Your Upgrades</h2>
-                <p id="slayUpgradeCount" class="upgrade-count">Choose 2 upgrades (can pick same twice)</p>
-            </div>
-
-            <div class="slay-upgrades-container">
-                <div class="upgrade-option" data-upgrade="killing-it">
-                    <input type="checkbox" id="upgrade-killing-it" class="upgrade-checkbox">
-                    <label for="upgrade-killing-it">
-                        <span class="upgrade-icon">⚡</span>
-                        <span class="upgrade-name">Killing it!</span>
-                        <span class="upgrade-desc">They can't counterattack (fight/argument) OR no concessions (threatening)</span>
-                    </label>
-                </div>
-
-                <div class="upgrade-option" data-upgrade="more-power">
-                    <input type="checkbox" id="upgrade-more-power" class="upgrade-checkbox">
-                    <label for="upgrade-more-power">
-                        <span class="upgrade-icon">💪</span>
-                        <span class="upgrade-name">More power</span>
-                        <span class="upgrade-desc">+1 status tier</span>
-                    </label>
-                </div>
-
-                <div class="upgrade-option" data-upgrade="more-coverage">
-                    <input type="checkbox" id="upgrade-more-coverage" class="upgrade-checkbox">
-                    <label for="upgrade-more-coverage">
-                        <span class="upgrade-icon">👥</span>
-                        <span class="upgrade-name">More coverage</span>
-                        <span class="upgrade-desc">Affect small group instead of one person</span>
-                    </label>
-                </div>
-
-                <div class="upgrade-option" data-upgrade="take-something">
-                    <input type="checkbox" id="upgrade-take-something" class="upgrade-checkbox">
-                    <label for="upgrade-take-something">
-                        <span class="upgrade-icon">🎯</span>
-                        <span class="upgrade-name">Take something</span>
-                        <span class="upgrade-desc">Remove/get story tag from them</span>
-                    </label>
-                </div>
-
-                <div class="upgrade-option" data-upgrade="keep-focused">
-                    <input type="checkbox" id="upgrade-keep-focused" class="upgrade-checkbox">
-                    <label for="upgrade-keep-focused">
-                        <span class="upgrade-icon">👀</span>
-                        <span class="upgrade-name">Keep focused</span>
-                        <span class="upgrade-desc">They stay focused on you</span>
-                    </label>
-                </div>
-
-                <div class="upgrade-option" data-upgrade="make-comeback">
-                    <input type="checkbox" id="upgrade-make-comeback" class="upgrade-checkbox">
-                    <label for="upgrade-make-comeback">
-                        <span class="upgrade-icon">🔄</span>
-                        <span class="upgrade-name">Make a comeback</span>
-                        <span class="upgrade-desc">Reduce your own negative status by 1 tier</span>
-                    </label>
-                </div>
-            </div>
-
-            <div class="selected-upgrades-display">
-                <h4>Selected Upgrades:</h4>
-                <div id="selectedSlayUpgrades" class="selected-list">None yet</div>
-            </div>
-
-            <div class="move-modal-footer">
-                <button id="confirmSlayUpgradesBtn" class="btn-move-confirm" disabled>Confirm Selection</button>
-                <button id="cancelSlayUpgradesBtn" class="btn-move-cancel">Cancel</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- DOWNTIME DEEPEN RELATIONSHIP MODAL (NEW) -->
-    <div id="deepenRelationshipModal" class="deepen-modal hidden">
-        <div class="deepen-modal-content">
-            <h2>💖 Deepen Relationship</h2>
-            <p>Divide 3 points between Clues and Juice:</p>
-
-            <div class="deepen-sliders">
-                <div class="deepen-slider-group">
-                    <label>🔍 Clues: <span id="deepenCluesValue">0</span></label>
-                    <input type="range" id="deepenCluesSlider" min="0" max="3" value="0" class="deepen-slider">
-                </div>
-                <div class="deepen-slider-group">
-                    <label>✨ Juice: <span id="deepenJuiceValue">3</span></label>
-                    <input type="range" id="deepenJuiceSlider" min="0" max="3" value="3" class="deepen-slider">
-                </div>
-            </div>
-
-            <div class="deepen-modal-footer">
-                <button id="confirmDeepenBtn" class="btn-deepen-confirm">Confirm</button>
-                <button id="cancelDeepenBtn" class="btn-deepen-cancel">Cancel</button>
-            </div>
-        </div>
-    </div>
-
     <!-- GET A CLUE MODAL -->
     <div id="getAClueModal" class="move-modal hidden">
         <div class="move-modal-content">
@@ -1115,36 +998,30 @@
         </div>
     </section>
 
-    <aside id="sceneAlert" aria-label="New MC broadcast" hidden>
-        <div><strong>MC Broadcast</strong><p id="noticeTitle" role="status"></p></div>
-        <button id="openScene" type="button" class="table-btn primary">View scene</button>
-        <button type="button" data-hear class="table-btn" hidden>Play music</button>
-        <button id="dismissScene" type="button" class="table-btn" aria-label="Dismiss broadcast notice">×</button>
-    </aside>
-
-    <dialog id="stageView" aria-labelledby="stageTitle">
-        <div class="stage-bar">
-            <h2 id="stageTitle">MC Broadcast</h2>
-            <button type="button" id="closeStage" class="table-btn">Close</button>
-        </div>
-        <div id="stageArt" hidden>
-            <img id="largeLocation" alt="">
-            <img id="largeCharacter" alt="">
-        </div>
-        <p id="artFallback" role="status"></p>
-        <div class="stage-audio" id="stageAudio" hidden>
-            <strong id="stageSong" role="status"></strong>
-            <button data-hear type="button" class="table-btn primary" hidden>Play music</button>
-            <button type="button" data-quiet class="table-btn" aria-pressed="false">Mute this device</button>
-            <label class="volume-row">My volume <input type="range" data-volume min="0" max="100" value="50"></label>
-        </div>
-    </dialog>
-
+    <!-- Firebase Config -->
+    <!-- Firebase Broadcast -->
     <!-- Main App JavaScript -->
     <script type="module" src="app.js"></script>
 
-    <!-- PWA Service Worker Registration -->
-    <script>
+    <aside id="sceneAlert" aria-label="New MC broadcast" hidden>
+          <div><strong>MC Broadcast</strong><p id="noticeTitle" role="status"></p></div>
+          <button id="openScene" type="button" class="table-btn primary">View scene</button>
+          <button type="button" data-hear class="table-btn" hidden>Play music</button>
+          <button id="dismissScene" type="button" class="table-btn" aria-label="Dismiss broadcast notice">×</button>
+        </aside>
+        <dialog id="stageView" aria-labelledby="stageTitle">
+          <div class="stage-bar"><h2 id="stageTitle">MC Broadcast</h2>
+            <button type="button" id="closeStage" class="table-btn">Close</button></div>
+          <div id="stageArt" hidden><img id="largeLocation" alt=""><img id="largeCharacter" alt=""></div>
+          <p id="artFallback" role="status"></p>
+          <div class="stage-audio" id="stageAudio" hidden>
+            <strong id="stageSong" role="status"></strong>
+            <button data-hear type="button" class="table-btn primary" hidden>Play music</button>
+            <button type="button" data-quiet class="table-btn">Mute this device</button>
+            <label class="volume-row">My volume <input type="range" data-volume min="0" max="100" value="50"></label>
+          </div>
+        </dialog>
+            <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./service-worker.js')
@@ -1157,5 +1034,4 @@
             });
         }
     </script>
-</body>
-</html>
+</body></html>
