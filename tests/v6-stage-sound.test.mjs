@@ -95,7 +95,7 @@ test('Player sound seeks on late join, recovers from autoplay denial, and discar
 
 test('Player service worker refreshes cache and precaches all static modules for Capacitor/PWA', async () => {
     const handlers = {};
-    const current = new Set(['queerz-player-v2.2.0-r14', 'queerz-mc-v2.2.0-r5']);
+    const current = new Set(['queerz-player-v2.2.0-r14.1', 'queerz-mc-v2.2.0-r5']);
     const scope = 'https://example.org/queerz-player-app/';
     const caches = {
         keys: async () => [...current],
@@ -104,10 +104,10 @@ test('Player service worker refreshes cache and precaches all static modules for
             current.add(key);
             return {
                 addAll: async paths => {
-                    const config = paths.find(item => item instanceof Request);
+                    const config = paths.find(item => item.url === scope + 'firebase-config.js');
                     assert.equal(config?.url, scope + 'firebase-config.js');
-                    assert.equal(config.cache, 'reload');
-                    for (const path of paths.map(item => item === config ? './firebase-config.js' : item)) {
+                    assert.ok(paths.every(item => item.cache === 'reload' && item.url.startsWith(scope)));
+                    for (const path of paths.map(item => './' + item.url.slice(scope.length))) {
                         readFileSync(resolve(root, path === './' ? 'index.html' : path));
                     }
                 }
@@ -128,7 +128,7 @@ test('Player service worker refreshes cache and precaches all static modules for
         await wait;
     }
     assert.ok(claimed);
-    assert.deepEqual(current, new Set(['queerz-mc-v2.2.0-r5', 'queerz-player-v2.2.0-r14.1']));
+    assert.deepEqual(current, new Set(['queerz-mc-v2.2.0-r5', 'queerz-player-v2.2.0-r15']));
 
     const html = readFileSync(resolve(root, 'index.html'), 'utf8');
     const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"/g)].map(m => m[1]);

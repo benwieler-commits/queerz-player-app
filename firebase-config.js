@@ -50,7 +50,6 @@ let connected = false;
 let serverTimeOffset = 0;
 let liveSnapshot = null;
 let signInError = false;
-let readError = false;
 
 export function serverNow() {
   return Date.now() + serverTimeOffset;
@@ -59,12 +58,16 @@ export function serverNow() {
 function updateSyncBadge() {
   const badge = document.getElementById('syncBadge');
   if (!badge) return;
-  const live = !!activeTable && connected && !readError;
-  badge.textContent = signInError ? 'Sign-in failed' : readError ? 'MC sync failed'
-    : !connected ? 'Offline' : live ? 'Live sync' : window.currentUserId ? 'Local sheet' : 'Signing in…';
+  const state = activeTable?.syncState;
+  const live = state === 'ready' && connected && !signInError;
+  badge.textContent = signInError ? 'Sign-in failed' : !connected ? 'Offline'
+    : state === 'failed' ? 'MC sync failed' : state === 'waiting' ? 'Syncing…'
+    : live ? 'Live sync' : window.currentUserId ? 'Local sheet' : 'Signing in…';
   badge.classList.toggle('online', live);
   badge.classList.toggle('offline', !live);
 }
+
+window.addEventListener('tableSyncChanged', updateSyncBadge);
 
 function authFailed(error) {
   signInError = true;
@@ -101,7 +104,6 @@ if (auth) {
 export function startPlayerTables(resetSheet) {
   mountTables(database, 'player', table => {
     liveSnapshot = null;
-    readError = false;
     updateSyncBadge();
     document.getElementById('mcStatus').textContent = table ? 'Waiting for MC…' : 'No table joined';
     document.getElementById('sceneInfo').textContent = 'Waiting for scene…';
@@ -118,8 +120,6 @@ export function startPlayerTables(resetSheet) {
       applyMcState();
     }
     const failed = error => {
-      readError = true;
-      updateSyncBadge();
       console.error('Cannot read table', error.code || error.name);
     };
     table.listen(table.ref('desk/to/' + table.uid), snapshot => {
@@ -127,8 +127,6 @@ export function startPlayerTables(resetSheet) {
       combine();
     }, failed);
     table.listen(table.ref('mcBroadcast'), snapshot => {
-      readError = false;
-      updateSyncBadge();
       shared = snapshot.val() || {};
       showStage(snapshot.val(), serverNow());
       combine();
