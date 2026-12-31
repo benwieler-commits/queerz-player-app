@@ -1,8 +1,14 @@
+import {choiceList} from './shared/actions.js';
+let reactionChoice;
+export function setReactionChoice(roll){reactionChoice=roll;}
+import {historyForSeat} from './corrections.js';
+import {publicJourney} from './shared/evolution.js';
 // ================================
 // FIREBASE BROADCAST - PLAYER APP
 // ================================
 
-import { database, ref, set } from './firebase-config.js';
+import { set } from './firebase-config.js';
+import { activeTable } from './table-session.js';
 
 import { push } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 
@@ -13,16 +19,20 @@ function playerTags(tags) {
   return (tags || []).filter(tag => tag && !tag.mcCreated);
 }
 
-export async function broadcastPlayerToMc(characterData) {
-  if (!database || !window.currentUserId || !characterData?.name?.trim()) {
-    console.warn('⚠️ Cannot broadcast – missing db/auth/data');
-    return false;
-  }
+export async function broadcastPlayerToMc(characterData, burnoutReceipt) {
+  const table = activeTable;
+  if (!table || !characterData?.name?.trim()) return false;
   
   try {
-    const playerRef = ref(database, `playerCharacters/${window.currentUserId}`);
+    const playerRef = table.ref(`playerCharacters/${table.uid}`);
 
     const broadcastData = {
+      ...historyForSeat.status(table,characterData),
+      pendingChoices:choiceList(characterData,reactionChoice),
+      burnoutReceipt,
+      weaknessRequest:characterData.weaknessRequest||null,
+      weaknessReceipt:characterData.weaknessReceipt||null,
+      evolution:characterData.evolution||0,development:publicJourney(characterData),
       name: characterData.name,
       characterId: characterData.characterId || null,
       pronouns: characterData.pronouns || '',
@@ -44,11 +54,14 @@ export async function broadcastPlayerToMc(characterData) {
       selectedMove: characterData.selectedMove || null,
 
       themes: (characterData.themes || []).map(t => ({
+        weaknessTag:t.weaknessTag,moreWeaknesses:t.moreWeaknesses,burntWeakness:!!t.burntWeakness,
+        upgrades:t.upgrades||0,perks:(t.perks||[]).map(({book,name,move,detail})=>({book,name,move,detail})),
+        powerTags: t.powerTags, unlockedTags: t.unlockedTags, burntPowerTags: t.burntPowerTags,
         name: t.name || 'Unnamed Theme',
         type: t.type || 'rainbow',
         themeCategory: t.themeCategory || '',
         locked: !!t.locked,
-        growth: t.growth || 0,
+        growth: t.growth || 0,crossing:t.crossing||null,emerging:!!t.emerging&&t.powerTags.filter(v=>v.trim()).length<3,
         shade: t.shade || 0,
         release: t.release || 0
       })),
@@ -62,11 +75,12 @@ export async function broadcastPlayerToMc(characterData) {
       allStoryTags: characterData.storyTags || [],
 
       lastBroadcast: Date.now(),
-      sessionId: window.currentUserId,
+      sessionId: table.uid,
       characterLocked: !!characterData.characterLocked
     };
 
-    await set(playerRef, broadcastData);
+    await set(playerRef, JSON.parse(JSON.stringify(broadcastData)));
+    if (activeTable !== table) return false;
     broadcastCount++;
     lastBroadcastData = broadcastData;
 
@@ -85,18 +99,24 @@ export async function broadcastPlayerToMc(characterData) {
 // Give every action its own child. The delayed character snapshot carries
 // the same ID so the MC can merge a fallback without double-counting.
 export async function broadcastDiceRoll(roll) {
-  const uid = window.currentUserId;
-  if (!database || !uid || !roll?.characterName?.trim()) return false;
+  const table = activeTable;
+  if (!table || !roll?.characterName?.trim()) return false;
+  const uid = table.uid;
   try {
     const path = 'playerRolls/' + uid;
-    const child = roll.id ? ref(database, path + '/' + roll.id) : push(ref(database, path));
+    const child = roll.id ? table.ref(path + '/' + roll.id) : push(table.ref(path));
     if (!roll.id) roll.id = child.key;
-    await set(child, { ...roll, sessionId: uid });
-    return true;
+    await set(child, JSON.parse(JSON.stringify({ ...roll, sessionId: uid })));
+    return table === activeTable;
   } catch (error) {
     console.error('Dice roll sync failed', error);
     return false;
   }
+}
+
+export function resetBroadcast() {
+  lastBroadcastData = null;
+  broadcastCount = 0;
 }
 
 export function getLastBroadcast() { return lastBroadcastData; }
