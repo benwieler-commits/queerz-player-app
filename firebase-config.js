@@ -1,4 +1,5 @@
 import { tableConnection, mountTables, activeTable } from './table-session.js';
+import { showStage } from './stage.js';
 // ================================
 // FIREBASE CONFIG - PLAYER APP  
 // COMPLETE FIX - Music, Tags, & Rolls
@@ -46,10 +47,14 @@ try {
 
 window.currentUserId = null;
 let connected = false;
+let serverTimeOffset = 0;
 let liveSnapshot = null;
-let previousMusic = null;
 let signInError = false;
 let readError = false;
+
+export function serverNow() {
+  return Date.now() + serverTimeOffset;
+}
 
 function updateSyncBadge() {
   const badge = document.getElementById('syncBadge');
@@ -72,6 +77,10 @@ if (auth) {
     connected = snapshot.val() === true;
     tableConnection(window.currentUserId, connected);
     updateSyncBadge();
+  });
+  onValue(ref(database, '.info/serverTimeOffset'), snapshot => {
+    const offset = snapshot.val();
+    serverTimeOffset = Number.isFinite(offset) ? offset : 0;
   });
   onAuthStateChanged(auth, user => {
     window.currentUserId = user?.uid || null;
@@ -98,22 +107,32 @@ export function startPlayerTables(resetSheet) {
     document.getElementById('sceneInfo').textContent = 'Waiting for scene…';
     document.getElementById('spotlightInfo').textContent = '—';
     document.getElementById('playerSpotlight').textContent = '';
-    document.getElementById('downtimeIndicator').style.display = 'none';
-    showImage('sceneImage', '');
-    showImage('spotlightPortrait', '');
-    renderMusic(null);
+
+    showStage(null);
     resetSheet();
     if (!table) return;
+    let personal = {}, shared = {};
+    function combine() {
+      const players = [...(shared.players || []), personal.player].filter(Boolean);
+      liveSnapshot = {...shared, players, prompts:personal.prompts || {}};
+      applyMcState();
+    }
+    const failed = error => {
+      readError = true;
+      updateSyncBadge();
+      console.error('Cannot read table', error.code || error.name);
+    };
+    table.listen(table.ref('desk/to/' + table.uid), snapshot => {
+      personal = snapshot.val() || {};
+      combine();
+    }, failed);
     table.listen(table.ref('mcBroadcast'), snapshot => {
       readError = false;
       updateSyncBadge();
-      liveSnapshot = snapshot.val();
-      if (liveSnapshot) renderBroadcast(liveSnapshot);
-    }, error => {
-      readError = true;
-      updateSyncBadge();
-      console.error('Cannot read MC broadcast', error.code || error.name);
-    });
+      shared = snapshot.val() || {};
+      showStage(snapshot.val(), serverNow());
+      combine();
+    }, failed);
     if (window.characterData?.name?.trim()) {
       window.broadcastPlayerToMc(window.characterData).then(sent => {
         if (!sent && activeTable === table) {
@@ -122,55 +141,6 @@ export function startPlayerTables(resetSheet) {
       });
     }
   });
-}
-
-function showImage(id, url) {
-  const image = document.getElementById(id);
-  if (!image) return;
-  if (url && image.getAttribute('src') !== url) image.src = url;
-  if (!url) image.removeAttribute('src');
-  image.style.display = url ? 'block' : 'none';
-}
-
-function renderMusic(track) {
-  const audio = document.getElementById('musicPlayer');
-  if (!audio) return;
-  const url = track?.url || '';
-  const playing = !!url && track.isPlaying !== false;
-  document.getElementById('musicInfo').textContent = url ? track.name || 'Track' : '—';
-  audio.loop = !!(track?.loop || track?.isLooping);
-  audio.style.display = url ? 'block' : 'none';
-  // Realtime Database sends the whole scene on every patch. Respect a
-  // listener's local pause and position unless the playback command changes.
-  if (url === previousMusic?.url && playing === previousMusic.playing) return;
-  if (!playing) audio.pause();
-  if (!url) audio.removeAttribute('src');
-  else if (url !== previousMusic?.url) audio.src = url;
-  previousMusic = { url, playing };
-  if (playing) audio.play().catch(() => {
-    if (previousMusic?.url === url && previousMusic.playing) {
-      document.getElementById('musicInfo').textContent += ' · Tap play to start';
-    }
-  });
-}
-
-function renderBroadcast(data) {
-  const location = data.location || data.environment;
-  const status = document.getElementById('mcStatus');
-  if (status) status.textContent = 'MC update received';
-  if (location) {
-    document.getElementById('sceneInfo').textContent =
-      [location.name || 'Unknown location', location.description].filter(Boolean).join(' — ');
-    showImage('sceneImage', location.imageUrl);
-  }
-  if (data.npc) {
-    const npc = data.npc;
-    document.getElementById('spotlightInfo').textContent =
-      'NPC: ' + [npc.name, npc.description].filter(Boolean).join(' — ');
-    showImage('spotlightPortrait', npc.portraitUrl || npc.imageUrl);
-  }
-  if (data.music || (location && !data.tagsOnly)) renderMusic(data.music);
-  applyMcState();
 }
 
 // A character may be loaded after the initial Firebase snapshot. Never
@@ -186,19 +156,12 @@ export function applyMcState() {
   const label = document.getElementById('playerSpotlight');
   if (label) label.textContent = spotlight ? 'Spotlight: ' + spotlight + (self ? ' (you)' : '') : '';
 
-  if (typeof data.downtimeUnlocked === 'boolean') {
-    const changed = character.downtimeUnlocked !== data.downtimeUnlocked;
-    character.downtimeUnlocked = data.downtimeUnlocked;
-    const indicator = document.getElementById('downtimeIndicator');
-    if (indicator) indicator.style.display = data.downtimeUnlocked ? 'block' : 'none';
-    if (changed) window.showNotification?.(data.downtimeUnlocked ? '🌙 Downtime started' : '🔒 Downtime ended');
-  }
   const roster = Array.isArray(data.players) ? data.players.filter(Boolean) : [];
   const target = roster.find(p => p.sessionId && p.sessionId === uid && (!p.characterId || p.characterId === character.characterId)) ||
     roster.find(p => !p.sessionId && name && p.name === name) ||
     roster.find(p => p.name === 'ALL_PLAYERS');
   document.dispatchEvent(new CustomEvent('mc-cues', { detail: {
-    prompts: data.prompts, sceneOutcome: data.sceneOutcome
+    prompts: data.prompts, sceneOutcome: data.sceneOutcome, spotlight, self:!!spotlight&&self
   } }));
   if (!target && !data.tags) return;
   document.dispatchEvent(new CustomEvent('mc-tag-update', { detail: {
@@ -239,7 +202,7 @@ export async function saveCharacterToCloud(characterData) {
       lastModified: Date.now()
     };
     
-    await set(charRef, dataToSave);
+    await set(charRef, JSON.parse(JSON.stringify(dataToSave)));
     console.log('☁️ Character saved to cloud:', characterData.name);
     
     // Update cloud badge

@@ -1,3 +1,15 @@
+import {historyForSeat} from './corrections.js';
+import {persistPurchases} from './shared/downtime.js';
+import {playerDowntime} from './downtime.js';
+import {normalize,permanent,storeJourney} from './shared/evolution.js';
+import {renderJourney,renderTrack,markDialog} from './journey.js';
+import {renderLockAction,renderThemeLock,saveLockState,setCharacterLock} from './character-lock.js';
+import {openSlay,showReward} from './reward-picker.js';
+import {triggered,rewards} from './shared/move-rewards.js';
+import {set as sendResult} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+import {moves,weaknesses,selected,weaknessKey,gain,driveSource,activePerks,sameTags,perks} from './shared/progression.js';
+import {renderProgress,openUpgrade,element,button} from './upgrades.js';
+import { pickBurnout, applyBurnout, rolledSlots } from './shared/burnout.js';
 import { resolveJuice, effectCost, reviewJuice, commitJuice } from './juice.js';
 import { activeTable } from './table-session.js';
 // ================================
@@ -6,8 +18,8 @@ import { activeTable } from './table-session.js';
 // ================================
 
 import {
-    saveCharacterToCloud,
-    applyMcState, startPlayerTables
+
+    saveCharacterToCloud, applyMcState, startPlayerTables
 } from './firebase-config.js';
 
 import {
@@ -35,7 +47,7 @@ let characterData = {
     clues: 0,
     clueJournal: [],
     characterLocked: false, // NEW: Lock character after creation
-    downtimeUnlocked: false, // NEW: MC can unlock Growth/Shade/Release during Downtime
+    downtimeUnlocked: false, // The MC controls the live round.
     themes: [
         createEmptyTheme('rainbow'),
         createEmptyTheme('rainbow'),
@@ -97,6 +109,7 @@ function initializeThemes() {
         typeSelector.value = theme.type;
         typeSelector.addEventListener('change', () => {
             theme.type = typeSelector.value;
+            theme.markNotes=[];
             renderSignature();
             updateThemeVisuals(card, index);
             saveToCloud();
@@ -170,11 +183,16 @@ function setupTrackBoxes(card, themeIndex) {
 
     // Growth track (both rainbow and anchor have this)
     const growthBoxes = card.querySelectorAll('.growth-track .track-box');
-    growthBoxes.forEach((box, boxIndex) => {
+    growthBoxes.forEach((box) => {
+        const boxIndex=Number(box.dataset.index);
+        box.setAttribute('role','button');box.tabIndex=0;
+        box.setAttribute('aria-label','Theme '+(themeIndex+1)+' Growth '+(boxIndex+1));
+        box.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();box.click();}};
         box.addEventListener('click', () => {
-            // Check if character is locked and downtime is NOT active
-            if (characterData.characterLocked && !characterData.downtimeUnlocked) {
-                showNotification('🔒 Growth can only be awarded during Downtime');
+            // During play, grant Growth through the chosen activity or an earned reward.
+            if (characterData.characterLocked) {
+                if(characterData.downtimeUnlocked||!activeTable)cue('restOpen').click();
+                else showNotification('Earn Growth through play or choose an activity when the MC opens downtime.');
                 return;
             }
             
@@ -190,83 +208,21 @@ function setupTrackBoxes(card, themeIndex) {
             box.classList.add('track-flash');
             setTimeout(() => box.classList.remove('track-flash'), 300);
 
-            // Check if growth is filled (3/3) AND wasn't already
-            if (theme.growth === 3 && previousGrowth < 3) {
-                checkGrowthCompletion(themeIndex);
-            }
-
-            updateTrackDisplay(card, themeIndex);
+            const ready=gain(theme,0);
+            updateTrackDisplay(card,themeIndex);
+            if((theme.growth!==previousGrowth||ready)&&!saveGrowth([themeIndex]))showNotification('Save or export to keep this progress.');
             saveToCloud();
+            if(ready)openUpgrade(characterData,themeIndex,finishUpgrade);
         });
     });
 
-    // Shade track (rainbow only)
-    const shadeBoxes = card.querySelectorAll('.shade-track .track-box');
-    shadeBoxes.forEach((box, boxIndex) => {
-        box.addEventListener('click', () => {
-            // Check if character is locked and downtime is NOT active
-            if (characterData.characterLocked && !characterData.downtimeUnlocked) {
-                showNotification('🔒 Shade can only be marked during Downtime');
-                return;
-            }
-            
-            const previousShade = theme.shade;
-            
-            if (boxIndex < theme.shade) {
-                theme.shade = boxIndex;
-            } else {
-                theme.shade = boxIndex + 1;
-            }
-            
-            // Visual feedback
-            box.classList.add('track-flash');
-            setTimeout(() => box.classList.remove('track-flash'), 300);
-
-            // Check if shade is filled (3/3) AND wasn't already
-            if (theme.shade === 3 && previousShade < 3) {
-                theme.locked = false; // Unlock theme for editing
-                unlockThemeFields(themeIndex);
-                alert(`⚠️ ${theme.name || 'This theme'} has faded! All 3 SHADE boxes are filled.\n\nThis theme is now UNLOCKED for editing. Replace it with an Anchor/Realness theme.`);
-            }
-
-            updateTrackDisplay(card, themeIndex);
-            saveToCloud();
-        });
-    });
-
-    // Release track (anchor only)
-    const releaseBoxes = card.querySelectorAll('.release-track .track-box');
-    releaseBoxes.forEach((box, boxIndex) => {
-        box.addEventListener('click', () => {
-            // Check if character is locked and downtime is NOT active
-            if (characterData.characterLocked && !characterData.downtimeUnlocked) {
-                showNotification('🔒 Release can only be marked during Downtime');
-                return;
-            }
-            
-            const previousRelease = theme.release;
-            
-            if (boxIndex < theme.release) {
-                theme.release = boxIndex;
-            } else {
-                theme.release = boxIndex + 1;
-            }
-            
-            // Visual feedback
-            box.classList.add('track-flash');
-            setTimeout(() => box.classList.remove('track-flash'), 300);
-
-            // Check if release is filled (3/3) AND wasn't already
-            if (theme.release === 3 && previousRelease < 3) {
-                theme.locked = false; // Unlock theme for editing
-                unlockThemeFields(themeIndex);
-                alert(`⚠️ ${theme.name || 'This theme'} has faded! All 3 RELEASE boxes are filled.\n\nThis theme is now UNLOCKED for editing. Replace it with a Rainbow/Runway theme.`);
-            }
-
-            updateTrackDisplay(card, themeIndex);
-            saveToCloud();
-        });
-    });
+    for(const box of card.querySelectorAll('.shade-track .track-box,.release-track .track-box')){
+        const kind=box.dataset.track;
+        box.setAttribute('role','button');box.tabIndex=0;
+        box.setAttribute('aria-label','Theme '+(themeIndex+1)+' '+kind+' '+(Number(box.dataset.index)+1));
+        box.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();box.click();}};
+        box.onclick=()=>markDialog(characterData,themeIndex,Number(box.dataset.index)<theme[kind],commitJourney);
+    }
 }
 
 function updateTrackDisplay(card, themeIndex) {
@@ -275,9 +231,17 @@ function updateTrackDisplay(card, themeIndex) {
     // Update growth
     const growthBoxes = card.querySelectorAll('.growth-track .track-box');
     growthBoxes.forEach((box, i) => {
-        box.classList.toggle('filled', i < theme.growth);
+        const filled=Number(box.dataset.index)<theme.growth;
+        box.classList.toggle('filled', filled);
+        box.setAttribute('aria-pressed',String(filled));
     });
 
+    redrawProgress(themeIndex);
+    for(const box of card.querySelectorAll('.shade-track .track-box,.release-track .track-box')){
+        const filled=Number(box.dataset.index)<theme[box.dataset.track];
+        box.textContent=filled?'✓':'';
+        box.setAttribute('aria-pressed',String(filled));
+    }
     // Update shade (rainbow)
     const shadeBoxes = card.querySelectorAll('.shade-track .track-box');
     shadeBoxes.forEach((box, i) => {
@@ -289,14 +253,6 @@ function updateTrackDisplay(card, themeIndex) {
     releaseBoxes.forEach((box, i) => {
         box.classList.toggle('filled', i < theme.release);
     });
-}
-
-function checkGrowthCompletion(themeIndex) {
-    const theme = characterData.themes[themeIndex];
-
-    theme.growth = 0;
-    addPowerSlot(themeIndex);
-    alert(`✨ Growth complete! Tag #${theme.unlockedTags} unlocked in ${theme.name || 'this theme'}.`);
 }
 
 // Use the next reserved slot first, then extend the list. Never replace a
@@ -347,87 +303,20 @@ function updateTagUnlockStatus(themeIndex) {
     });
 }
 
-function lockThemeFields(themeIndex) {
-    const theme = characterData.themes[themeIndex];
-    const card = document.querySelectorAll('.theme-card')[themeIndex];
-
-    // Make name and quote readonly (can still see and select, but not edit)
-    const nameInput = card.querySelector('.theme-name-input');
-    const quoteInput = card.querySelector('.runway-quote-input');
-
-    if (nameInput) nameInput.readOnly = true;
-    if (quoteInput) quoteInput.readOnly = true;
-
-    // Disable type selector (can't change theme type)
-    const typeSelector = card.querySelector('.theme-type-selector');
-    if (typeSelector) typeSelector.disabled = true;
-
-    // Make first 3 tags readonly (can still click, but not edit text)
-    const tagItems = card.querySelectorAll('.tag-item');
-    tagItems.forEach((item, i) => {
-        if (i < 3) {
-            const input = item.querySelector('.tag-input');
-            if (input) input.readOnly = true;
-        }
-    });
-
-    // Make weakness readonly
-    const weaknessInput = card.querySelector('.weakness-input');
-    if (weaknessInput) weaknessInput.readOnly = true;
-
-    // Add visual locked class
-    card.querySelector('.theme-category').readOnly = true;
-    card.classList.add('theme-locked');
+function renderCharacterLock() {
+    renderLockAction(document.getElementById('lockCharacterBtn'), characterData);
 }
 
-function unlockThemeFields(themeIndex) {
-    const theme = characterData.themes[themeIndex];
-    const card = document.querySelectorAll('.theme-card')[themeIndex];
-
-    // Make name and quote editable again
-    const nameInput = card.querySelector('.theme-name-input');
-    const quoteInput = card.querySelector('.runway-quote-input');
-
-    if (nameInput) nameInput.readOnly = false;
-    if (quoteInput) quoteInput.readOnly = false;
-
-    // Enable type selector
-    const typeSelector = card.querySelector('.theme-type-selector');
-    if (typeSelector) typeSelector.disabled = false;
-
-    // Make first 3 tags editable again
-    const tagItems = card.querySelectorAll('.tag-item');
-    tagItems.forEach((item, i) => {
-        if (i < theme.unlockedTags) {
-            const input = item.querySelector('.tag-input');
-            if (input) input.readOnly = false;
-        }
-    });
-
-    // Make weakness editable
-    const weaknessInput = card.querySelector('.weakness-input');
-    if (weaknessInput) weaknessInput.readOnly = false;
-
-    // Remove visual locked class
-    card.querySelector('.theme-category').readOnly = false;
-    card.classList.remove('theme-locked');
-}
-
-function lockAllCharacterFields() {
-    characterData.characterLocked = true;
+function toggleCharacterLock() {
+    setCharacterLock(characterData, !characterData.characterLocked);
+    characterData.themes.forEach((theme, index) => renderThemeLock(themeCard(index), theme));
     renderSignature();
-    characterData.themes.forEach((theme, index) => {
-        theme.locked = true;
-        lockThemeFields(index);
-    });
-
-    // Update button visibility
-    const lockBtn = document.getElementById('lockCharacterBtn');
-    if (lockBtn) {
-        lockBtn.style.display = 'none';
-    }
-
-    showNotification('🔒 Character locked! Themes will unlock when Shade/Release boxes are filled.');
+    renderCharacterLock();
+    let saved = false;
+    try { saved = saveLockState(characterData, localStorage); }
+    catch { /* Storage can be blocked. Keep the current sheet usable. */ }
+    const message = characterData.characterLocked ? 'Character locked.' : 'Character unlocked. You can edit your themes.';
+    showNotification(message + (saved ? '' : ' Save or export to keep this change.'));
     saveToCloud();
 }
 
@@ -511,6 +400,7 @@ function updateAllThemes() {
 
         tagItems.forEach((item, tagIndex) => {
             if (theme.burntPowerTags[tagIndex]) {
+                item.classList.remove('applied');
                 item.classList.add('burnt');
             } else {
                 item.classList.remove('burnt');
@@ -526,6 +416,7 @@ function setupWeaknessTag(card, themeIndex) {
     input.value = theme.weaknessTag || '';
 
     input.addEventListener('input', () => {
+        if(characterData.clickedTags.includes(weaknessKey(themeIndex,0)))toggleWeak(weaknessKey(themeIndex,0));
         theme.weaknessTag = input.value;
         saveToCloud();
     });
@@ -536,20 +427,7 @@ function setupWeaknessTag(card, themeIndex) {
             return;
         }
 
-        const tagKey = `theme${themeIndex}-weakness`;
-        if (!characterData.clickedTags.includes(tagKey)) {
-            // Apply weakness (subtract from roll)
-            characterData.clickedTags.push(tagKey);
-            characterData.usedWeakness = true;
-            input.classList.add('applied');
-            updatePowerDisplay();
-        } else {
-            // Un-apply weakness
-            characterData.clickedTags = characterData.clickedTags.filter(t => t !== tagKey);
-            characterData.usedWeakness = false;
-            input.classList.remove('applied');
-            updatePowerDisplay();
-        }
+        toggleWeak(weaknessKey(themeIndex,0));
     });
 
     // Set burnt state (from guaranteed hit burns)
@@ -572,30 +450,71 @@ function updateBurntTagsDisplay() {
         const tagDiv = document.createElement('div');
         tagDiv.className = 'burnt-tag-item';
         tagDiv.textContent = `${tag.type === 'power' ? '⚡' : '❌'} ${tag.name}`;
+        if (tag.reason) tagDiv.textContent += ' · ' + tag.reason;
         burntList.appendChild(tagDiv);
     });
 }
 
-function recoverAllBurntTags() {
-    characterData.burntTags.forEach(tag => {
-        const theme = characterData.themes[tag.themeIndex];
-        if (tag.type === 'power') {
-            theme.burntPowerTags[tag.tagIndex] = false;
+// Patch only the cost on the saved copy. Never save unrelated edits implicitly.
+function persistCost(tag, reason) {
+    try {
+        const key = 'queerz-player-sheets-v1';
+        const sheets = JSON.parse(localStorage.getItem(key) || '[]');
+        const saved = sheets.find(s => s.characterId === characterData.characterId);
+        if (!saved || !Array.isArray(saved.themes)) return false;
+        if (tag) {
+            if (!applyBurnout(saved, tag, reason)) return false;
         } else {
-            theme.burntWeakness = false;
+            for (const theme of saved.themes) {
+                theme.burntPowerTags?.fill(false);
+                theme.burntWeakness = false;
+            }
+            saved.burntTags = [];
         }
-    });
+        localStorage.setItem(key, JSON.stringify(sheets));
+        return true;
+    } catch { return false; }
+}
 
-    characterData.burntTags = [];
-
-    // Update UI
-    document.querySelectorAll('.tag-item.burnt, .weakness-input.burnt').forEach(el => {
-        el.classList.remove('burnt');
-    });
-
+function recordBurnout(tag, reason) {
+    if (!applyBurnout(characterData, tag, reason)) return false;
+    if(choiceFor(characterData.lastRoll)==='vulnerable')settleChoice(characterData.lastRoll);
+    const saved = persistCost(tag, reason);
+    updateAllThemes();
     updateBurntTagsDisplay();
+    updateStoryTagsDisplay();
+    refreshComboAvailableTags?.();
+    updatePowerDisplay();
+    const text = tag.name + (tag.type === 'story' ? ' left play' : ' burned') + ' · ' + reason +
+        (saved ? '' : ' · Save or export to keep this change.');
+    cue('burnStatus').textContent = text;
+    const choices = cue('rollResult').querySelector('.complications-list');
+    if (choices) choices.textContent = text;
+    showNotification(text);
     saveToCloud();
-    alert('✨ All burnt tags have been recovered!');
+    return true;
+}
+
+function chooseCost() {
+    const id = characterData.characterId;
+    pickBurnout(characterData, characterData.lastRoll, (tag, reason) => {
+        if (id !== characterData.characterId || !recordBurnout(tag, reason))
+            throw new Error('The sheet changed. Close and choose again.');
+    });
+}
+
+function receiveCost(q) {
+    const key = 'burnout-' + characterData.characterId;
+    let receipt = readCue(key);
+    if (receipt?.id !== q.id) {
+        document.querySelector('dialog.burn-dialog[open]')?.close();
+        const applied = recordBurnout(q.tag, q.reason || 'Soft move');
+        receipt = {id:q.id, applied};
+        rememberCue(key, receipt);
+        if (!applied) showNotification('Tag unavailable. Ask the MC to check the sheet.');
+    }
+    if (!receipt.applied) saveToCloud();
+    broadcastToMc();
 }
 
 // ================================
@@ -608,6 +527,9 @@ function setupMoveSelection() {
 
     moveIcons.forEach(icon => {
         icon.addEventListener('click', () => {
+            if(icon.dataset.move!==characterData.selectedMove&&(ruling||characterData.weaknessRequest)){
+                cancelWeak();setWeak([]);
+            }
             // Deselect all
             moveIcons.forEach(i => {
                 i.classList.remove('selected');
@@ -617,6 +539,7 @@ function setupMoveSelection() {
             // Select this one
             icon.classList.add('selected');
             characterData.selectedMove = icon.dataset.move;
+            refreshWeakness();saveToCloud();
             updatePoseOptions();
 
             // Update display
@@ -717,11 +640,8 @@ function handleStrikeAPoseResult(isSuccess, isPartial, isMiss, power) {
 }
 
 // SLAY - Upgrade selection
-function handleSlayResult(isSuccess, isPartial, isMiss, power) {
-    if (isMiss) return; // No special handling for miss
-
-    const numUpgrades = isSuccess ? 2 : 1;
-    afterRoll(() => openSlayUpgradesModal(numUpgrades, power));
+function handleSlayResult(isSuccess, isPartial, isMiss) {
+    if (!isMiss)afterRoll(()=>openSlay(characterData.lastRoll,text=>finishReward(characterData.lastRoll,text)));
 }
 
 // GET A CLUE - Questions and complications
@@ -737,7 +657,7 @@ function handleGetAClueResult(isSuccess, isPartial, isMiss, power) {
 
 // TALK IT OUT - Outcomes and complications
 function handleTalkItOutResult(isSuccess, isPartial, isMiss, power) {
-    if (isMiss) return; // No special handling for miss
+    if (isMiss || triggered(characterData.lastRoll)) return;
 
     afterRoll(() => openTalkItOutModal(power, isPartial));
 }
@@ -746,7 +666,7 @@ function handleTalkItOutResult(isSuccess, isPartial, isMiss, power) {
 function handleCareResult(isSuccess, isPartial, isMiss, power) {
     if (isMiss) return; // No special handling for miss
 
-    afterRoll(() => openCareModal(power, isPartial));
+    if(!triggered(characterData.lastRoll))afterRoll(() => openCareModal(power, isPartial));
 }
 
 // RESIST - Simple result display (no modal needed)
@@ -758,15 +678,14 @@ function handleResistResult(isSuccess, isPartial, isMiss, power) {
 // BE VULNERABLE - Complication display
 // Complications are shown inline by displayBeVulnerableResult()
 function handleBeVulnerableResult(isSuccess, isPartial, isMiss, power) {
-    // Complications are already displayed inline by displayBeVulnerableResult
-    // No additional modal needed - the inline display handles everything
-    console.log('⚡ Be Vulnerable result processed - complications shown inline');
+    if (isPartial && !characterData.lastRoll?.guaranteedHit)
+        displayBeVulnerableResult(characterData.lastRoll.total, power);
 }
 
 function appliedTagNames() {
     return characterData.clickedTags.map(key => {
         const match = /^theme(\d+)-(?:power(\d+)|weakness)$/.exec(key);
-        if (!match) return key;
+        if (!match) return weaknesses(characterData.themes).find(w=>w.key===key)?.name||key;
         const theme = characterData.themes[match[1]];
         return match[2] === undefined ? theme.weaknessTag : theme.powerTags[match[2]];
     }).filter(Boolean).concat(characterData.storyTags.filter(tag => tag.clicked).map(tag => tag.name));
@@ -811,7 +730,8 @@ function automaticResist(q) {
         id: q.id, requestId: q.id, characterId: q.characterId, characterName: characterData.name,
         move: 'resist', moveName: 'Automatic Resist', dice, total, power, result, resultText,
         breakdown: [q.status + '-' + q.tier, q.reason, resultText].filter(Boolean).join(' · '),
-        automatic: true, timestamp: Date.now()
+        automatic: true, inOverdrive:q.overdrive===true||!!permanent(characterData,'resist'), incomingTier:q.tier,
+        driveSource:permanent(characterData,'resist')?'Permanent Overdrive':q.overdrive?'MC confirmed':'', timestamp: Date.now()
     };
     const entry = { id: q.id, roll };
     rememberCue('reflex', entry);
@@ -839,6 +759,8 @@ async function deliverReflex(entry) {
 }
 
 function renderCues({ detail = {} }) {
+    centreCues=detail;
+    centreUpdate?.();
     const { prompts, sceneOutcome } = detail;
     const table = activeTable;
     const newScene = sceneOutcome?.scene && (cue('sceneResult').textContent !== sceneOutcome.scene ||
@@ -847,6 +769,30 @@ function renderCues({ detail = {} }) {
     const lastAction = requestedAction?.id;
     const match = q => table && q && q.uid === table.uid && q.characterId === characterData.characterId &&
         characterData.name.trim() && /^[\w-]{1,64}$/.test(q.id);
+    const correction=prompts?.['undo_'+table?.uid];
+    if(match(correction)&&correction.state==='issued'){
+        const message=historyForSeat.apply(table,characterData,correction,localStorage);
+        if(message){
+            if(message.startsWith('MC undid')){
+                clearReward();
+                dismissJuiceDraft();
+                document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+                clearAppliedTags();
+                characterData.activeCombo=null;
+                characterData.lastRollResult=null;
+                cue('rollResult').replaceChildren();
+                loadCharacterToUI();
+                updateBurntTagsDisplay();
+                updatePowerDisplay();
+            }
+            showNotification(message);
+            broadcastToMc();
+        }
+    }
+    const decision=prompts?.['weakness_'+table?.uid];
+    if(match(decision))receiveWeak(decision);
+    const cost = prompts?.['burnout_' + table?.uid];
+    if (match(cost) && cost.state === 'issued') receiveCost(cost);
     const reaction = prompts?.['reaction_' + table?.uid];
     const action = prompts?.['action_' + table?.uid];
     cue('sharedChange').hidden = !sceneOutcome?.scene;
@@ -861,7 +807,10 @@ function renderCues({ detail = {} }) {
 
     const visible = match(reaction) && reaction.move === 'resist' && hiddenReceipt !== reaction.id;
     cue('reflexResult').hidden = !visible;
+    if(!visible)cue('reflexReward').replaceChildren();
     if (!visible) {
+        if(choiceFor(centreReaction))saveToCloud();
+        centreReaction=null;setReactionChoice(null);
         currentReflex = null;
         cue('reflexDice').textContent = cue('reflexState').textContent = '';
         return;
@@ -872,12 +821,19 @@ function renderCues({ detail = {} }) {
     const prior = readCue('reflex');
     const entry = confirmed ? (prior?.id === q.id ? prior : null) : automaticResist(q);
     const roll = entry?.roll;
+    if(choiceFor(roll)!==choiceFor(centreReaction))saveToCloud();
+    centreReaction=roll;setReactionChoice(roll);
     const incoming = q.status + '-' + q.tier;
     const dice = roll ? roll.dice.join(' + ') + ' with Power ' + roll.power + ' = ' : '';
     cue('reflexDice').textContent = [incoming, dice + (confirmed ? q.total : roll.total), q.reason,
         confirmed ? q.outcome : roll.resultText,
-        (confirmed ? q.total : roll.total) >= 12 ? 'If Resist has Overdrive, choose a reflection or ongoing tier-1 defense with your MC.' : ''
+        !q.overdrive && !roll?.inOverdrive && (confirmed ? q.total : roll.total)>=12?'12+ · No Overdrive declared.':''
     ].filter(Boolean).join(' · ');
+    const card=cue('reflexReward');
+    if(!roll || card.dataset.roll!==q.id || !card.hasChildNodes()){
+        card.dataset.roll=q.id;
+        showReward(card,roll,finishReward);
+    }
     cue('closeReflex').hidden = !confirmed;
     cue('retryReflex').hidden = true;
     cue('reflexState').textContent = confirmed ? 'Confirmed by MC.' : 'Waiting for MC confirmation.';
@@ -887,6 +843,11 @@ function renderCues({ detail = {} }) {
 }
 
 function setupCues() {
+    const reflex=element('div',null,'move-reward');reflex.id='reflexReward';reflex.hidden=true;
+    cue('reflexState').after(reflex);
+    const reward=element('div',null,'move-reward');reward.id='moveReward';reward.hidden=true;
+    cue('rollResult').after(reward);
+    cue('poseOverdrive').addEventListener('change',()=>refreshWeakness());
     document.addEventListener('mc-cues', renderCues);
     cue('retryReflex').onclick = () => {
         if (!currentReflex) return;
@@ -894,6 +855,8 @@ function setupCues() {
         deliverReflex(currentReflex);
     };
     cue('closeReflex').onclick = () => {
+        if(choiceFor(centreReaction)&&!confirm('Dismiss the unclaimed Resist benefit?'))return;
+        centreReaction=null;setReactionChoice(null);saveToCloud();
         hiddenReceipt = cue('reflexResult').dataset.receipt;
         cue('reflexResult').hidden = true;
     };
@@ -907,23 +870,32 @@ function setupCues() {
 }
 
 function recordRoll(dice, total, power, result, resultText, burntTag = null) {
+    clearReward();
+    const source=burntTag?'':currentDrive();
     const award = resolveJuice(characterData.selectedMove, total, power, {
-        overdrive: juiceEl('poseOverdrive').checked,
+        overdrive: !!source,
         versatile: juiceEl('poseVersatile').checked,
         house: characterData.juiceHouseRule
     });
     const roll = {
         ...award,
+        weaknessGrowth:burntTag?[]:selected(characterData).map(w=>w.i+1),
+        inOverdrive:!!source,driveSource:source,
+        slayFree:!burntTag && characterData.selectedMove==='slay' ? [...new Set(activePerks(characterData)
+          .map(p=>p.name==='1 Vs. 100'?'coverage':p.name==='Love The Limelight'?'focus':'').filter(Boolean))]:[],
         characterId: characterData.characterId, characterName: characterData.name, move: characterData.selectedMove,
         moveName: getMoveDisplayName(characterData.selectedMove),
         dice, total, power, result, resultText, timestamp: Date.now(),
         burntTag, burntTagUsed: !!burntTag, guaranteedHit: !!burntTag,
+        burnSlots: burntTag ? [] : rolledSlots(characterData),
         tags: burntTag ? [burntTag] : appliedTagNames(),
         breakdown: burntTag ? 'Burn for a hit' : document.getElementById('powerBreakdown').textContent,
         juiceSpent: burntTag ? 0 : characterData.pendingJuice,
         statusPower: statusPower()
     };
     characterData.lastRoll = roll;
+    if(triggered(roll))cue('rollResult').textContent+=' · Overdrive';
+    showReward(cue('moveReward'),roll,finishReward);
     if (!burntTag) characterData.pendingJuice = 0;
     characterData.juice += award.juiceGained;
     updateJuiceDisplay();
@@ -947,6 +919,8 @@ function recordRoll(dice, total, power, result, resultText, burntTag = null) {
 
 function setupDiceRoller() {
     const rollBtn = document.getElementById('rollBtn');
+    const panel=element('div',null,'weak-status');panel.id='weakStatus';panel.hidden=true;
+    panel.setAttribute('role','status');rollBtn.before(panel);
     const burnForGuaranteedHitBtn = document.getElementById('burnForGuaranteedHitBtn');
     const resetBtn = document.getElementById('resetBtn');
     const rollResult = document.getElementById('rollResult');
@@ -959,7 +933,8 @@ function setupDiceRoller() {
             return;
         }
 
-        // Calculate power
+        if(!canRollWeakness())return;
+        document.querySelector('.earned-growth')?.remove();
         const power = calculateTotalPower();
 
         // Roll 2d6 (standard PbtA dice roll)
@@ -982,7 +957,7 @@ function setupDiceRoller() {
             resultText = '💥 MISS!';
         }
 
-        markWeaknessGrowth();
+
 
         rollResult.className = `roll-result ${resultClass}`;
         const powerDisplay = power ? ` ${power < 0 ? '−' : '+'} ${Math.abs(power)} (power)` : '';
@@ -1010,6 +985,7 @@ function setupDiceRoller() {
         // Consume only the temporary effects that contributed to this roll.
         finishAppliedEffects();
         handleMoveSpecificResult(characterData.selectedMove, total, power);
+        markWeaknessGrowth();
         if (characterData.name.trim()) broadcastToMc();
         saveToCloud();
     });
@@ -1022,6 +998,9 @@ function setupDiceRoller() {
             return;
         }
 
+        if(ruling||characterData.weaknessRequest){
+            showNotification('Resolve or clear the weakness before burning for a hit.');return;
+        }
         // Collect all available (non-burnt) tags
         const availableTags = [];
         characterData.themes.forEach((theme, themeIndex) => {
@@ -1051,7 +1030,7 @@ function setupDiceRoller() {
             }
         });
         if (availableTags.length === 0) {
-            alert('❌ No available tags to burn! All tags are already burnt.\n\nUse "Recover All Burnt Tags" during Downtime to recover them.');
+            alert('❌ No available tags to burn! All tags are already burnt.\n\nChoose Recover from action in Downtime to recover them.');
             return;
         }
 
@@ -1170,12 +1149,8 @@ function handleMoveRoll(rollTotal, power, selectedMove) {
 /**
  * SLAY - Choose upgrades based on result
  */
-function displaySlayResult(rollTotal, power) {
-    if (rollTotal >= 7) {
-        const numUpgrades = rollTotal >= 10 ? 2 : 1;
-        openSlayUpgradesModal(numUpgrades, power);
-    }
-    // Miss: MC makes hard move (no special UI needed)
+function displaySlayResult(rollTotal) {
+    if(rollTotal>=7)handleSlayResult();
 }
 
 /**
@@ -1291,7 +1266,7 @@ function displayBeVulnerableResult(rollTotal, power) {
                 </button>
                 <button class="complication-option" onclick="applyBeVulnerableComplication('burnout')">
                     🔥 <strong>Burnout</strong><br>
-                    <span>One of your tags is burnt</span>
+                    <span>Record one tag if your MC asks you to. A burn sent by your MC appears automatically.</span>
                 </button>
                 <button class="complication-option" onclick="applyBeVulnerableComplication('drama')">
                     🎭 <strong>Drama</strong><br>
@@ -1319,13 +1294,13 @@ window.applyBeVulnerableComplication = function(complicationType) {
             message = '😰 Side Effects applied! MC will assign a negative status (cannot be Resisted).';
             break;
         case 'burnout':
-            message = '🔥 Burnout! MC will choose one of your tags to burn.';
-            break;
+            return chooseCost();
         case 'drama':
             message = '🎭 Drama! MC will narrate a dramatic story complication.';
             break;
     }
 
+    if(message&&choiceFor(characterData.lastRoll)==='vulnerable')settleChoice(characterData.lastRoll);
     showNotification(message);
     saveToCloud();
 };
@@ -1342,6 +1317,10 @@ function openGetAClueModal(cluesGained, hasComplications) {
     earned.parentElement.hidden = cluesGained === null;
     earned.textContent = cluesGained ?? 0;
     cue('getAClueCluesRemaining').textContent = characterData.clues;
+    const free=cluesGained!==null&&triggered(characterData.lastRoll)&&characterData.lastRoll.move==='get-a-clue';
+    cue('getAClueModal').querySelector('.drive-preview')?.remove();
+    if(free)earned.parentElement.after(element('p',rewards['get-a-clue'],'drive-preview'));
+    cue('clueQuestionInput').dataset.free=free?'yes':'no';
     cue('getAClueComplications').style.display = hasComplications ? 'block' : 'none';
     cue('clueQuestionInput').value = '';
     updateClueQuestionsList();
@@ -1356,13 +1335,19 @@ function askClueQuestion() {
     const input = cue('clueQuestionInput');
     const question = input.value.trim();
     if (!question) return alert('Enter a question first.');
-    if (characterData.clues < 1) return alert('Each question costs one Clue.');
-    characterData.clues--;
+    const free=input.dataset.free==='yes';
+    if (!free && characterData.clues < 1) return alert('Each question costs one Clue.');
+    if(free){
+        input.dataset.free='no';
+        const hint=cue('getAClueModal').querySelector('.drive-preview');
+        if(hint)hint.textContent='Direct question recorded. Each follow-up costs one Clue.';
+        finishReward(characterData.lastRoll,'Direct answer earned · All Clues available for follow-ups.');
+    }else characterData.clues--;
     characterData.clueJournal.unshift({ question, answer: '' });
     input.value = '';
     updateCluesDisplay();
     updateClueQuestionsList();
-    showNotification('1 Clue spent. Ask the table and jot down the answer.');
+    showNotification(free?'Overdrive · No Clue spent.':'1 Clue spent. Ask the table and jot down the answer.');
     saveToCloud();
 }
 
@@ -1403,6 +1388,7 @@ window.applyGetAClueComplication = function(complicationType) {
             break;
     }
 
+    if(message&&choiceFor(characterData.lastRoll)==='clue')settleChoice(characterData.lastRoll);
     showNotification(message);
     saveToCloud();
 };
@@ -1452,6 +1438,7 @@ function confirmTalkItOut() {
 
     showNotification(`Talk It Out: ${outcomeLabels[selectedOutcome.value]}`);
 
+    settleChoice(characterData.lastRoll);
     closeTalkItOutModal();
     saveToCloud();
 }
@@ -1481,6 +1468,9 @@ window.applyTalkItOutComplication = function(complicationType) {
  */
 function openCareModal(power, hasSideEffect) {
     const modal = document.getElementById('careModal');
+    modal.querySelector('.drive-preview')?.remove();
+    if(triggered(characterData.lastRoll)&&characterData.lastRoll.move==='care')
+        modal.querySelector('.move-modal-header').append(element('p','Overdrive · Two additional points included. Resolve effects on other sheets with the MC.','drive-preview'));
     const powerDisplay = document.getElementById('carePowerDisplay');
     const pointsRemaining = document.getElementById('carePointsRemaining');
     const statusList = document.getElementById('careStatusList');
@@ -1504,10 +1494,7 @@ function openCareModal(power, hasSideEffect) {
     renderCareStatusList();
     renderCareStoryTagList();
 
-    // Add change listeners to update remaining points
-    modal.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
-        checkbox.addEventListener('change', updateCarePointsRemaining);
-    });
+    modal.onchange=updateCarePointsRemaining;
 
     // Show/hide side effect warning
     if (hasSideEffect) {
@@ -1649,7 +1636,7 @@ function renderCareStoryTagList() {
 
 function updateCarePointsRemaining() {
     const power = parseInt(document.getElementById('carePowerDisplay').textContent);
-    const checkboxes = document.querySelectorAll('#careModal input[type="checkbox"]:checked');
+    const checkboxes = document.querySelectorAll('#careModal input[type="checkbox"][data-tier]:checked');
 
     let pointsUsed = 0;
     checkboxes.forEach(cb => {
@@ -1660,7 +1647,7 @@ function updateCarePointsRemaining() {
     document.getElementById('carePointsRemaining').textContent = Math.max(0, remaining);
 
     // Disable checkboxes if no points remaining
-    const allCheckboxes = document.querySelectorAll('#careModal input[type="checkbox"]');
+    const allCheckboxes = document.querySelectorAll('#careModal input[type="checkbox"][data-tier]');
     allCheckboxes.forEach(cb => {
         if (!cb.checked && remaining <= 0) {
             cb.disabled = true;
@@ -1676,7 +1663,7 @@ function closeCareModal() {
 
 function confirmCare() {
     const power = parseInt(document.getElementById('carePowerDisplay').textContent);
-    const checkboxes = document.querySelectorAll('#careModal input[type="checkbox"]:checked');
+    const checkboxes = document.querySelectorAll('#careModal input[type="checkbox"][data-tier]:checked');
 
     let pointsUsed = 0;
     checkboxes.forEach(cb => {
@@ -1688,6 +1675,8 @@ function confirmCare() {
         return;
     }
 
+    if(triggered(characterData.lastRoll)&&characterData.lastRoll.move==='care')
+        finishReward(characterData.lastRoll,'Care · Power + 2 · '+pointsUsed+' of '+power+' points spent on this sheet.');
     // Remove selected items
     const toRemove = {
         statuses: [],
@@ -1740,12 +1729,15 @@ function confirmCare() {
         showNotification(`Side Effect: You gain ${randomEffect} (cannot Resist)`);
     }
 
+    settleChoice(characterData.lastRoll);
     closeCareModal();
     saveToCloud();
 }
 
 // Helper function to clear applied tags (not burned tags)
 function clearAppliedTags() {
+    cancelWeak();
+    document.querySelector('.earned-growth')?.remove();
     // Clear clicked/applied tags
     characterData.clickedTags = [];
     characterData.usedWeakness = false;
@@ -1853,6 +1845,7 @@ function calculateTotalPower() {
 
 function updatePowerDisplay() {
     calculateTotalPower();
+    refreshWeakness();
 }
 
 function updatePowerBreakdown(breakdownText) {
@@ -1861,6 +1854,7 @@ function updatePowerBreakdown(breakdownText) {
 }
 
 function resetDiceRoll() {
+    clearReward();
     characterData.lastRollResult = null;
     // Clear applied tags (NOT burnt tags - those persist)
     clearAppliedTags();
@@ -1891,19 +1885,209 @@ function resetDiceRoll() {
     saveToCloud();
 }
 
-function markWeaknessGrowth() {
-    const cards = document.querySelectorAll('.theme-card');
-    for (const key of new Set(characterData.clickedTags)) {
-        const match = /^theme(\d+)-weakness$/.exec(key);
-        if (!match) continue;
-        const index = Number(match[1]);
-        const theme = characterData.themes[index];
-        if (!theme || theme.burntWeakness) continue;
-        theme.growth++;
-        if (theme.growth >= 3) checkGrowthCompletion(index);
-        updateTrackDisplay(cards[index], index);
-        showNotification('Weakness used · +1 Growth on ' + (theme.name || 'theme ' + (index + 1)));
+let ruling=null;
+const themeCard=i=>document.querySelectorAll('.theme-card')[i];
+function redrawProgress(i) {
+    const card=themeCard(i), t=characterData.themes[i];
+    let panel=card.querySelector('.theme-progress');
+    if (!panel) {
+        panel=element('section',null,'theme-progress');
+        card.append(panel);
     }
+    card.classList.toggle('journey-crossing',!!t.crossing);
+    if(t.crossing)panel.replaceChildren();
+    else renderProgress(panel,characterData,i,()=>openUpgrade(characterData,i,finishUpgrade));
+    renderTrack(panel,characterData,i,commitJourney);
+    if(i===0)renderJourney(characterData,commitJourney);
+    let extra=card.querySelector('.extra-weak');
+    if (!extra) {
+        extra=element('div',null,'extra-weak');
+        card.querySelector('.weakness-tag').append(extra);
+    }
+    extra.replaceChildren();
+    for(const w of weaknesses([t]).filter(w=>w.j>0)){
+        const key=weaknessKey(i,w.j);
+        const btn=button('−1 · '+w.name,()=>toggleWeak(key));
+        btn.dataset.key=key;
+        btn.setAttribute('aria-pressed',String(characterData.clickedTags.includes(key)));
+        extra.append(btn);
+    }
+}
+function commitJourney(message,indices,trackOnly=false){
+    if(trackOnly){
+        updateTrackDisplay(themeCard(indices[0]),indices[0]);
+    }else{
+        if(indices.length){
+            resetDiceRoll();
+            loadCharacterToUI();
+        }else{
+            characterData.themes.forEach((_,i)=>redrawProgress(i));
+            showIdentity();
+            document.getElementById('themeColor').value=characterData.themeColor;
+            applyThemeColor(characterData.themeColor);
+            refreshWeakness();
+        }
+    }
+    let saved=false;
+    try{saved=storeJourney(localStorage,characterData,indices,trackOnly);}catch{}
+    showNotification(message+(saved?'':' · Save character or export JSON to keep this change.'));
+    saveToCloud();
+}
+function saveGrowth(indices,fields=[]) {
+    // Keep unrelated unsaved edits off the stored copy. A new hero needs a manual first save.
+    try {
+        const key='queerz-player-sheets-v1',rows=JSON.parse(localStorage.getItem(key)||'[]');
+        const row=rows.find(s=>s.characterId===characterData.characterId);
+        if(!row?.themes)throw Error();
+        for(const i of new Set(indices)){
+            const theme=characterData.themes[i];
+            for(const k of ['growth','upgrades','lastUpgrade','perks',...fields])row.themes[i][k]=theme[k];
+        }
+        row.evolution=characterData.evolution||0;row.momentsReady=characterData.momentsReady||0;
+        localStorage.setItem(key,JSON.stringify(rows));
+        return true;
+    }catch {return false;}
+}
+function finishUpgrade(i,note,fields) {
+    document.querySelector('.earned-growth [data-upgrade="'+i+'"]')?.remove();
+    const t=characterData.themes[i],card=themeCard(i);
+    setupPowerTags(card,i);updateTagUnlockStatus(i);
+    card.querySelectorAll('.tag-input').forEach((input,j)=>input.value=t.powerTags[j]||'');
+    card.querySelector('.weakness-input').value=t.weaknessTag;
+    renderThemeLock(card, t);
+    updateTrackDisplay(card,i);
+    characterData.themes.forEach((_,j)=>redrawProgress(j));
+    refreshComboAvailableTags?.();
+    const saved=saveGrowth([i],fields);
+    showNotification(note+(saved?'':' · Save or export your character.'));
+    if(activeTable)broadcastToMc();
+    refreshWeakness();saveToCloud();
+}
+function syncWeakUI() {
+    characterData.themes.forEach((_,i)=>{
+        const card=themeCard(i);
+        card.querySelector('.weakness-input').classList.toggle('applied',characterData.clickedTags.includes(weaknessKey(i,0)));
+        for(const btn of card.querySelectorAll('.extra-weak button'))btn.setAttribute('aria-pressed',String(characterData.clickedTags.includes(btn.dataset.key)));
+    });
+    characterData.usedWeakness=!!selected(characterData).length;
+    updatePowerDisplay();
+}
+function setWeak(tags) {
+    characterData.clickedTags=characterData.clickedTags.filter(key=>!key.includes('weakness')).concat(tags.map(w=>w.key));
+    syncWeakUI();
+}
+function toggleWeak(key) {
+    if(ruling||characterData.weaknessRequest)cancelWeak();
+    const tags=selected(characterData);
+    setWeak(weaknesses(characterData.themes).filter(w=>tags.some(t=>t.key===w.key)!==(key===w.key)));
+}
+function refreshWeakness(message='') {
+    const panel=cue('weakStatus');
+    if(!panel)return;
+    const tags=selected(characterData);
+    const waiting=!!characterData.weaknessRequest&&!ruling;
+    const needs=!!activeTable&&tags.length&&!ruling;
+    const roll=cue('rollBtn');
+    roll.textContent=waiting?'Waiting for MC…':needs?'Ask MC about weakness':'Roll 2d6 + Power';
+    roll.disabled=waiting;
+    panel.replaceChildren();
+    if(message)panel.append(element('p',message));
+    if(tags.length){
+        const text=waiting?'Sent to the MC. Dice have not rolled.':ruling?'MC approved. Roll when ready.':
+            activeTable?'Ask the MC before rolling.':'Local play · Confirm with your MC before rolling.';
+        panel.append(element('p',tags.map(w=>w.name).join(' · ')+' · −'+tags.length+' Power · +1 Growth per weakness on this roll. '+text));
+        if(activeTable)panel.append(button('Clear weaknesses',()=>{cancelWeak();setWeak([]);}));
+    }
+    const move=characterData.selectedMove,source=currentDrive();
+    if(source)panel.append(element('p',(source==='Permanent Overdrive'?source:'Overdrive · '+source)+' · On 12+ · '+rewards[move]));
+    else if(move){
+        const eligible=characterData.themes.filter(t=>perks(t).some(p=>p.move===move||
+           (p.name==='Oh, She’s Nasty'&&['slay','strike-a-pose'].includes(move))));
+        if(eligible.length)panel.append(element('p','To activate Overdrive, use a relevant tag from '+
+           eligible.map(t=>t.name||t.themeCategory||'your improved theme').join(' or ')+'.'));
+    }
+    const condition=conditionalDrive();
+    if(condition&&!driveSource(characterData)){
+        const label=element('label'),box=element('input');box.type='checkbox';
+        box.checked=conditionalChoice===condition;
+        box.onchange=()=>{conditionalChoice=box.checked?condition:'';refreshWeakness();};
+        label.append(box,document.createTextNode(' '+condition+' applies to this roll'));panel.append(label);
+    }
+    panel.hidden=!panel.childNodes.length;
+}
+function cancelWeak() {
+    const pending=ruling||characterData.weaknessRequest;
+    if(ruling){
+        characterData.weaknessReceipt=ruling.id;
+        if(activeTable)rememberCue('weakness',{id:ruling.id});
+    }
+    ruling=null;delete characterData.weaknessRequest;
+    if(pending&&activeTable)saveToCloud();
+    refreshWeakness();
+}
+function receiveWeak(q) {
+    if(ruling?.id===q.id)return;
+    if(readCue('weakness')?.id===q.id){
+        characterData.weaknessReceipt=q.id;
+        saveToCloud();
+        return;
+    }
+    const request=characterData.weaknessRequest;
+    if(q.request&&request?.id!==q.request){
+        characterData.weaknessReceipt=q.id;saveToCloud();return;
+    }
+    const options=weaknesses(characterData.themes);
+    const tags=options.filter(w=>q.tags?.some(t=>t.key===w.key&&t.name===w.name));
+    if(q.state==='declined'||!sameTags(q.tags,tags)||!Object.hasOwn(moves,q.move)){
+        ruling=q;cancelWeak();setWeak([]);
+        const message=q.state==='declined'?'MC declined. Roll without the weakness.':'Weakness changed. Check with your MC.';
+        refreshWeakness(message);showNotification(message);return;
+    }
+    if(characterData.selectedMove!==q.move)document.querySelector('.move-icon[data-move="'+q.move+'"]')?.click();
+    ruling=q;
+    setWeak(tags);
+    showNotification('MC · '+tags.map(t=>t.name).join(' + ')+' for '+moves[q.move]+'. Roll when ready.');
+}
+function canRollWeakness() {
+    const tags=selected(characterData);
+    if(!activeTable||!tags.length)return true;
+    if(ruling&&ruling.move===characterData.selectedMove&&sameTags(tags,ruling.tags))return true;
+    if(characterData.weaknessRequest)return false;
+    if(!characterData.name.trim()){showNotification('Enter a character name before requesting approval.');return false;}
+    const request={id:crypto.randomUUID(),tags,move:characterData.selectedMove};
+    characterData.weaknessRequest=request;
+    refreshWeakness();
+    broadcastToMc().then(sent=>{
+        if(!sent&&characterData.weaknessRequest===request&&!ruling){
+            cancelWeak();refreshWeakness('Request not delivered. Check your connection and try again.');
+        }
+    });
+    return false;
+}
+function markWeaknessGrowth() {
+    const tags=selected(characterData);
+    if(!tags.length)return;
+    const ready=[];
+    for(const w of tags){
+        const theme=characterData.themes[w.i];
+        if(gain(theme))ready.push(w.i);
+        updateTrackDisplay(themeCard(w.i),w.i);
+    }
+    const saved=saveGrowth(tags.map(t=>t.i));
+    cancelWeak();setWeak([]);
+    const summary=tags.map(w=>w.name+' · +1 Growth on '+(characterData.themes[w.i].name||'Theme '+(w.i+1))).join(' / ');
+    const line=element('div',summary+(saved?'':' · Save or export to keep this progress.'),'earned-growth');
+    for(const i of new Set(ready)){
+        const action=button('Upgrade · '+(characterData.themes[i].name||'Theme '+(i+1)),
+            ()=>openUpgrade(characterData,i,finishUpgrade),'grow-button gold');
+        action.dataset.upgrade=i;
+        line.append(action);
+    }
+    cue('rollResult').after(line);
+    if(ready.length)afterRoll(()=>{
+        if(!document.querySelector('dialog[open], .move-modal:not(.hidden), .juice-modal:not(.hidden)'))
+            openUpgrade(characterData,ready[0],finishUpgrade);
+    });
 }
 
 // ================================
@@ -1911,6 +2095,7 @@ function markWeaknessGrowth() {
 // ================================
 
 function updatePoseOptions() {
+    conditionalChoice='';
     juiceEl('poseOptions').hidden = characterData.selectedMove !== 'strike-a-pose';
     juiceEl('poseOverdrive').checked = false;
     juiceEl('poseVersatile').checked = false;
@@ -2622,8 +2807,8 @@ const detailFields = {
 function renderSignature() {
     const select = document.getElementById('signatureChoice');
     const themes = characterData.themes;
-    if (themes[characterData.signatureThemeIndex]?.type !== 'rainbow') {
-        characterData.signatureThemeIndex = themes.findIndex(theme => theme.type === 'rainbow');
+    if (themes[characterData.signatureThemeIndex]?.type !== 'rainbow'||themes[characterData.signatureThemeIndex]?.crossing) {
+        characterData.signatureThemeIndex = themes.findIndex(theme => !theme.crossing&&theme.type === 'rainbow');
     }
     select.innerHTML = '';
     const cards = document.querySelectorAll('.theme-card');
@@ -2632,7 +2817,7 @@ function renderSignature() {
         cards[index].classList.toggle('signature-theme', signature);
         cards[index].querySelector('.theme-category').placeholder = signature
             ? 'Signature · Theme category' : 'Theme category (optional)';
-        if (theme.type !== 'rainbow') return;
+        if (theme.crossing||theme.type !== 'rainbow') return;
         const option = document.createElement('option');
         option.value = String(index);
         option.textContent = (index + 1) + ' · ' + (theme.name || 'Rainbow');
@@ -2732,7 +2917,11 @@ function setupCharacterInfo() {
 // Normalize both the original rainbowThemes/realnessThemes files and
 // the current four-theme format before changing the active sheet.
 function readCharacter(source) {
-    const raw = JSON.parse(source);
+    const raw = JSON.parse(source, (key, value) => {
+        if (['__proto__','prototype','constructor'].includes(key)) throw new Error('Invalid character field.');
+        if (typeof value === 'string') return value.replaceAll('<','‹').replaceAll('>','›');
+        return value;
+    });
     const defaults = JSON.parse(emptySheet);
     if (!raw || typeof raw.name !== 'string') throw new Error('Expected a character name.');
     let themes = raw.themes;
@@ -2768,6 +2957,8 @@ function readCharacter(source) {
     sheet.juice = Math.floor(sheet.juice) + Math.floor(sheet.pendingJuice);
     sheet.pendingJuice = 0;
     delete sheet.createdItemsThisRoll;
+    sheet.evolution=raw.evolution;
+    delete sheet.weaknessRequest;delete sheet.weaknessReceipt;
     sheet.themes = themes.map((t, index) => {
         if (!t || Object.prototype.hasOwnProperty.call(t, '__proto__') || !Array.isArray(t.powerTags) || t.powerTags.some(tag => typeof tag !== 'string')) {
             throw new Error('Check power tags in theme ' + (index + 1));
@@ -2778,6 +2969,12 @@ function readCharacter(source) {
         const theme = { ...createEmptyTheme(type), ...t, type };
         theme.quote = t.quote ?? t.runway ?? t.anchor ?? t.identity ?? '';
         theme.release = t.release ?? t.crack ?? 0;
+        theme.weaknessTag=typeof t.weaknessTag==='string'?t.weaknessTag:'';
+        theme.moreWeaknesses=Array.isArray(t.moreWeaknesses)?t.moreWeaknesses.filter(n=>typeof n==='string'&&n.trim()):[];
+        theme.perks=perks(t).filter(p=>typeof p?.name==='string'&&typeof p.effect==='string');
+        theme.upgrades=Number.isSafeInteger(t.upgrades)&&t.upgrades>=0?t.upgrades:0;
+        theme.growth=Number.isInteger(t.growth)&&t.growth>=0&&t.growth<=3?t.growth:0;
+        gain(theme,0);
         theme.powerTags = [...t.powerTags];
         if (!Number.isInteger(t.unlockedTags)) {
             theme.unlockedTags = Math.max(3, t.powerTags.reduce((count, tag, i) => tag ? i + 1 : count, 0));
@@ -2788,6 +2985,7 @@ function readCharacter(source) {
         theme.locked = t.locked ?? !!raw.characterLocked;
         return theme;
     });
+    normalize(sheet);
     for (const field of ['currentStatuses', 'storyTags', 'burntTags', 'tagCombos']) {
         if (!Array.isArray(sheet[field]) || sheet[field].some(t => !t)) {
             throw new Error('Invalid ' + field);
@@ -2818,10 +3016,16 @@ function readCharacter(source) {
     sheet.usedWeakness = false;
     sheet.activeCombo = null;
     sheet.downtimeUnlocked = false;
+    sheet.restLog=Array.isArray(sheet.restLog)?sheet.restLog.filter(e=>typeof e?.key==='string').slice(-64):[];
     return sheet;
 }
 
 function replaceSheet(sheet) {
+    clearReward();
+    ruling=null;
+    document.querySelector('.earned-growth')?.remove();
+    document.querySelector('dialog.grow-dialog[open]')?.close();
+    cue('burnStatus').textContent = '';
     dismissJuiceDraft();
     closeGetAClueModal();
     cue('clueQuestionsList').replaceChildren();
@@ -2836,7 +3040,9 @@ function replaceSheet(sheet) {
     Object.keys(characterData).forEach(key => delete characterData[key]);
     Object.assign(characterData, sheet, { themes: bound });
     loadCharacterToUI();
+    rememberActive();
     applyMcState();
+    downtime?.restore();
 }
 
 function openSheet(text) {
@@ -2844,6 +3050,7 @@ function openSheet(text) {
     const previous = JSON.parse(JSON.stringify(characterData));
     try {
         replaceSheet(imported);
+        historyForSeat.reset(activeTable,characterData);
     } catch (error) {
         replaceSheet(previous);
         throw error;
@@ -2874,6 +3081,7 @@ function setupDeviceSheets() {
             const others = read().filter(sheet => sheet.characterId !== characterData.characterId);
             localStorage.setItem(key, JSON.stringify([characterData, ...others]));
             refresh();
+            rememberActive();
             showNotification('Saved in this browser.');
         } catch (error) {
             alert('Could not save in this browser. Export JSON to keep your changes.');
@@ -2923,7 +3131,9 @@ function setupFileHandling() {
     });
 
     exportBtn.addEventListener('click', () => {
-        const dataStr = JSON.stringify(characterData, null, 2);
+        const portable={...characterData};
+        delete portable.weaknessReceipt;delete portable.weaknessRequest;
+        const dataStr = JSON.stringify(portable, null, 2);
         const blob = new Blob([dataStr], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
 
@@ -2991,12 +3201,11 @@ function loadCharacterToUI() {
         updateTrackDisplay(card, index);
 
         // Apply locked status if theme is locked
-        if (theme.locked) lockThemeFields(index);
-        else unlockThemeFields(index);
+        renderThemeLock(card, theme);
         card.querySelector('.weakness-input').classList.toggle('burnt', !!theme.burntWeakness);
     });
 
-    document.getElementById('lockCharacterBtn').style.display = characterData.characterLocked ? 'none' : '';
+    renderCharacterLock();
     document.getElementById('rollResult').textContent = '';
     document.getElementById('selectedMoveDisplay').textContent = 'No move selected';
     document.querySelectorAll('.move-icon').forEach(icon => {
@@ -3026,6 +3235,8 @@ function loadCharacterToUI() {
 
 let saveTimeout = null;
 function saveToCloud() {
+    centreUpdate?.();
+    if(activeTable)queueMicrotask(()=>historyForSeat.observe(activeTable,characterData));
     clearTimeout(saveTimeout);
     const table = activeTable;
     const uid = window.currentUserId;
@@ -3039,7 +3250,8 @@ function saveToCloud() {
 }
 
 function broadcastToMc() {
-    return broadcastPlayerToMc(characterData);
+    const receipt = activeTable ? readCue('burnout-' + characterData.characterId) : undefined;
+    return broadcastPlayerToMc(characterData, receipt);
 }
 
 // Local notifications
@@ -3082,7 +3294,7 @@ const upgradeFields = ['prolongEffect', 'scaleUpEffect', 'makeFlashier'];
 
 function openJuiceSpendingModal(source, budget, options = {}) {
     if (juiceDraft || budget <= 0) return;
-    juiceDraft = { budget, items: [], selected: null, statusOnly: !!options.statusOnly, tagsOnly: !!options.versatile,
+    juiceDraft = { budget, pose: options===characterData.lastRoll, restKey: options.restKey, items: [], selected: null, statusOnly: !!options.statusOnly, tagsOnly: !!options.versatile,
         canUpgrade: !!options.canUpgrade, overdrive: !!options.overdrive };
     juiceEl('juiceTitle').textContent = source;
     juiceEl('juiceContext').textContent = `${budget} Juice for this action. You can edit your choices until you press Done. Unspent Juice stays on the tracker.`;
@@ -3114,7 +3326,14 @@ function dismissJuiceDraft() {
 }
 
 function closeJuiceSpendingModal() {
+    const stories=characterData.storyTags.length,statuses=characterData.currentStatuses.length;
     if (!juiceDraft || !commitJuice(juiceDraft, characterData)) return;
+    if(juiceDraft.pose||characterData.juice===0&&choiceFor(characterData.lastRoll)==='pose')settleChoice(characterData.lastRoll);
+    if(juiceDraft.restKey&&juiceDraft.items.length){
+        let saved=false;
+        try{saved=persistPurchases(localStorage,characterData,juiceDraft.restKey,stories,statuses);}catch{}
+        if(!saved)showNotification('Save your character to keep these purchases.');
+    }
     dismissJuiceDraft();
     updateJuiceDisplay();
     updateStatusTagsDisplay();
@@ -3240,22 +3459,19 @@ function setupJuiceDialog() {
 // DOWNTIME MOVES (NEW)
 // ================================
 
+let downtime;
 function setupDowntime() {
-    // Prepare for Action button
-    const prepareBtn = document.getElementById('downtimePrepareBtn');
-    prepareBtn.addEventListener('click', () => {
-        characterData.juice += 3;
-        updateJuiceDisplay();
-        openJuiceSpendingModal('Prepare for Action', 3);
-        saveToCloud();
-    });
-
-    // Deepen Relationship button
-    const deepenBtn = document.getElementById('downtimeDeepenBtn');
-    deepenBtn.addEventListener('click', () => {
-        openDeepenRelationshipModal();
-    });
-
+    downtime=playerDowntime(characterData,e=>{
+        if(e.kind==='recover'){
+            updateAllThemes();updateBurntTagsDisplay();refreshComboAvailableTags?.();
+            characterData.themes.forEach((t,i)=>themeCard(i).querySelector('.weakness-input').classList.remove('burnt'));
+            cue('burnStatus').textContent='Recovered all burnt tags.';
+        }
+        if(e.changes)updateStatusTagsDisplay();
+        if(Number.isInteger(e.slot))updateTrackDisplay(themeCard(e.slot),e.slot);
+        updateCluesDisplay();updateJuiceDisplay();updatePowerDisplay();
+        refreshWeakness();saveToCloud();
+    },showNotification,openJuiceSpendingModal,round=>{centreRound=round;centreUpdate?.();});
     // Clues tracker
     const cluesUp = document.getElementById('cluesUp');
     const cluesDown = document.getElementById('cluesDown');
@@ -3286,176 +3502,53 @@ function updateCluesDisplay() {
     cue('openNotebook').textContent = 'Open question notebook' + (count ? ' (' + count + ')' : '');
 }
 
-function openDeepenRelationshipModal() {
-    const modal = document.getElementById('deepenRelationshipModal');
-    const cluesSlider = document.getElementById('deepenCluesSlider');
-    const juiceSlider = document.getElementById('deepenJuiceSlider');
-    const cluesValue = document.getElementById('deepenCluesValue');
-    const juiceValue = document.getElementById('deepenJuiceValue');
-
-    // Reset sliders
-    cluesSlider.value = 0;
-    juiceSlider.value = 3;
-    cluesValue.textContent = 0;
-    juiceValue.textContent = 3;
-
-    // Replace the previous handlers when reopening the dialog.
-    cluesSlider.oninput = () => {
-        const cluesVal = parseInt(cluesSlider.value);
-        juiceSlider.value = 3 - cluesVal;
-        cluesValue.textContent = cluesVal;
-        juiceValue.textContent = 3 - cluesVal;
-    };
-
-    juiceSlider.oninput = () => {
-        const juiceVal = parseInt(juiceSlider.value);
-        cluesSlider.value = 3 - juiceVal;
-        cluesValue.textContent = 3 - juiceVal;
-        juiceValue.textContent = juiceVal;
-    };
-
-    // Show modal
-    modal.classList.remove('hidden');
-}
-
-function closeDeepenRelationshipModal() {
-    const modal = document.getElementById('deepenRelationshipModal');
-    modal.classList.add('hidden');
-}
-
-function confirmDeepenRelationship() {
-    if (document.getElementById('deepenRelationshipModal').classList.contains('hidden')) return;
-    const cluesGained = parseInt(document.getElementById('deepenCluesSlider').value);
-    const juiceGained = 3 - cluesGained;
-
-    // Add to character
-    characterData.clues += cluesGained;
-    characterData.juice += juiceGained;
-
-    // Update displays
-    updateCluesDisplay();
-    updateJuiceDisplay();
-
-    // Close modal
-    closeDeepenRelationshipModal();
-
-    // Notify
-    showNotification(`💖 Deepen Relationship: +${cluesGained} Clues, +${juiceGained} Juice`);
-    if (juiceGained) openJuiceSpendingModal('Deepen Relationship', juiceGained, { statusOnly: true });
-
-    saveToCloud();
-}
-
 // ================================
-// SLAY UPGRADES MODAL
-// ================================
-
-let slaySelectedUpgrades = [];
-let slayMaxUpgrades = 2;
-
-function openSlayUpgradesModal(numUpgrades, power) {
-    slaySelectedUpgrades = [];
-    slayMaxUpgrades = numUpgrades;
-
-    const modal = document.getElementById('slayUpgradesModal');
-    const countText = document.getElementById('slayUpgradeCount');
-    const confirmBtn = document.getElementById('confirmSlayUpgradesBtn');
-
-    countText.textContent = `Choose ${numUpgrades} upgrade${numUpgrades > 1 ? 's' : ''} (can pick same twice)`;
-
-    // Reset all checkboxes
-    modal.querySelectorAll('input.upgrade-checkbox').forEach(cb => {
-        cb.checked = false;
-    });
-
-    // Setup checkbox listeners
-    modal.querySelectorAll('input.upgrade-checkbox').forEach(checkbox => {
-        checkbox.addEventListener('change', handleSlayUpgradeSelection);
-    });
-
-    // Setup confirm button
-    confirmBtn.addEventListener('click', confirmSlayUpgrades);
-
-    // Setup cancel button
-    document.getElementById('cancelSlayUpgradesBtn').addEventListener('click', closeSlayUpgradesModal);
-
-    updateSlaySelectedDisplay();
-    modal.classList.remove('hidden');
-}
-
-function handleSlayUpgradeSelection(e) {
-    const upgrade = e.target.id.replace('upgrade-', '');
-
-    if (e.target.checked) {
-        // Add to selected list
-        if (slaySelectedUpgrades.length < slayMaxUpgrades) {
-            slaySelectedUpgrades.push(upgrade);
-        } else {
-            // Already at max, uncheck
-            e.target.checked = false;
-            alert(`You can only select ${slayMaxUpgrades} upgrade${slayMaxUpgrades > 1 ? 's' : ''}!`);
-            return;
-        }
-    } else {
-        // Remove from selected list (remove first occurrence)
-        const index = slaySelectedUpgrades.indexOf(upgrade);
-        if (index > -1) {
-            slaySelectedUpgrades.splice(index, 1);
-        }
+// The ordinary roll and a reflex may resolve independently.
+let conditionalChoice='';
+function conditionalDrive(){
+    if(!characterData.selectedMove)return '';
+    const active=activePerks(characterData);
+    if(active.some(p=>p.name==='Firing All Synapses'))return 'Firing All Synapses · This Memory drives the move';
+    for(const theme of characterData.themes){
+        const p=perks(theme).find(p=>p.name==='Good Talk');
+        if(p)return 'Good Talk · Relationship involved and move matches '+(p.detail||'your three choices');
     }
-
-    updateSlaySelectedDisplay();
+    return '';
 }
-
-function updateSlaySelectedDisplay() {
-    const display = document.getElementById('selectedSlayUpgrades');
-    const confirmBtn = document.getElementById('confirmSlayUpgradesBtn');
-
-    if (slaySelectedUpgrades.length === 0) {
-        display.textContent = 'None yet';
-        confirmBtn.disabled = true;
-    } else {
-        const upgradeNames = {
-            'killing-it': '⚡ Killing it!',
-            'more-power': '💪 More power',
-            'more-coverage': '👥 More coverage',
-            'take-something': '🎯 Take something',
-            'keep-focused': '👀 Keep focused',
-            'make-comeback': '🔄 Make a comeback'
-        };
-
-        display.innerHTML = slaySelectedUpgrades.map(u => `<div class="selected-upgrade-pill">${upgradeNames[u] || u}</div>`).join('');
-        confirmBtn.disabled = slaySelectedUpgrades.length !== slayMaxUpgrades;
-    }
+function currentDrive(){
+    return driveSource(characterData)||
+        (characterData.selectedMove==='strike-a-pose'&&juiceEl('poseOverdrive').checked?'Declared for Strike a Pose':'')||
+        (conditionalChoice&&conditionalChoice===conditionalDrive()?conditionalChoice:'');
 }
-
-function confirmSlayUpgrades() {
-    if (slaySelectedUpgrades.length !== slayMaxUpgrades) {
-        alert(`Please select exactly ${slayMaxUpgrades} upgrade${slayMaxUpgrades > 1 ? 's' : ''}!`);
-        return;
+function clearReward(){
+    document.getElementById('slayUpgradesModal')?.close();
+    const card=cue('moveReward');
+    if(card){card.replaceChildren();card.hidden=true;}
+    document.querySelector('.earned-growth')?.remove();
+}
+function finishReward(roll,text,effects=[]){
+    if(!roll||roll.resolution||roll.characterId!==characterData.characterId)return;
+    if(!roll.automatic&&characterData.lastRoll!==roll)return;
+    if(roll.automatic&&cue('reflexReward').dataset.roll!==roll.id)return;
+    const card=cue(roll.automatic?'reflexReward':'moveReward');
+    if(text==='care-focus'){openCareModal(Math.max(1,roll.power+2),false);return;}
+    roll.resolution=text;
+    if(roll.automatic&&activeTable){
+        const entry=readCue('reflex');
+        if(entry?.id===roll.id)rememberCue('reflex',{...entry,roll});
     }
-
-    // Show notification of selected upgrades
-    const upgradeNames = {
-        'killing-it': 'Killing it!',
-        'more-power': 'More power',
-        'more-coverage': 'More coverage',
-        'take-something': 'Take something',
-        'keep-focused': 'Keep focused',
-        'make-comeback': 'Make a comeback'
-    };
-
-    const selectedNames = slaySelectedUpgrades.map(u => upgradeNames[u] || u).join(', ');
-    showNotification(`✨ Slay Upgrades: ${selectedNames}`);
-
-    closeSlayUpgradesModal();
+    for(const effect of effects)(effect.tier?characterData.currentStatuses:characterData.storyTags).push(effect);
+    if(effects.length){updateStoryTagsDisplay();updateStatusTagsDisplay();updatePowerDisplay();}
+    showReward(card,roll,finishReward);
+    const table=activeTable;
+    if(table&&roll.id){
+        const receipt=element('small','Sending to the MC…');card.append(receipt);
+        sendResult(table.ref('playerRolls/'+table.uid+'/'+roll.id+'/resolution'),text).then(()=>receipt.textContent='Shared with the MC.').catch(()=>{
+            receipt.textContent='Delivery unconfirmed. Read this result to the MC.';
+        });
+        broadcastToMc();
+    }
     saveToCloud();
-}
-
-function closeSlayUpgradesModal() {
-    const modal = document.getElementById('slayUpgradesModal');
-    modal.classList.add('hidden');
-    slaySelectedUpgrades = [];
 }
 
 // ================================
@@ -3464,7 +3557,17 @@ function closeSlayUpgradesModal() {
 
 function setupMiscUI() {
     // Recover burnt tags button
-    document.getElementById('recoverBtn').addEventListener('click', recoverAllBurntTags);
+    const recover = cue('recoverBtn');
+
+    const record = document.createElement('button');
+    record.className = 'burn-cost';
+    record.textContent = 'Record burnout · Soft move';
+    record.onclick = chooseCost;
+    const status = document.createElement('p');
+    status.id = 'burnStatus';
+    status.className = 'burn-status';
+    status.setAttribute('role','status');
+    recover.before(status, record);
 
     // Send to MC button
     const sendToMcBtn = document.getElementById('sendToMcBtn');
@@ -3486,15 +3589,8 @@ function setupMiscUI() {
         });
     }
 
-    // Lock character button
-    const lockBtn = document.getElementById('lockCharacterBtn');
-    if (lockBtn) {
-        lockBtn.addEventListener('click', lockAllCharacterFields);
-        // Hide button if character is already locked
-        if (characterData.characterLocked) {
-            lockBtn.style.display = 'none';
-        }
-    }
+    document.getElementById('lockCharacterBtn').addEventListener('click', toggleCharacterLock);
+    renderCharacterLock();
 
     // Toggle moves panel
     const toggleMovesBtn = document.getElementById('toggleMovesBtn');
@@ -3506,9 +3602,7 @@ function setupMiscUI() {
 
     setupJuiceDialog();
 
-    // Deepen Relationship modal buttons
-    document.getElementById('confirmDeepenBtn').addEventListener('click', confirmDeepenRelationship);
-    document.getElementById('cancelDeepenBtn').addEventListener('click', closeDeepenRelationshipModal);
+
 }
 
 // ================================
@@ -3522,7 +3616,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupMoveSelection();
     setupDiceRoller();
     setupJuiceTracker();
-    setupDowntime(); // NEW: Setup Downtime moves
+    setupDowntime();
     setupCombos();
     setupPortraitToggle();
     setupColorPicker();
@@ -3532,6 +3626,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Listen for MC tag updates
     setupCues();
+    bindActionCentre();
     document.addEventListener('mc-tag-update', handleMCTagUpdate);
 
     // Initial UI update
@@ -3545,6 +3640,8 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('currentCharacterName', characterData.name);
     }
 
+
+    restoreFromCreator();
     const checkbox = document.getElementById('disableCloudSave');
     const button = document.getElementById('cloudSyncToggle');
     function displayPreference(disabled) {
@@ -3571,15 +3668,21 @@ document.addEventListener('DOMContentLoaded', () => {
         firstLogin = false;
     });
     startPlayerTables(() => {
+        historyForSeat.reset(activeTable,characterData);
+        clearReward();
         dismissJuiceDraft();
         updatePoseOptions();
         juiceEl('specialJuiceGrant').checked = false;
         resetBroadcast();
+        ruling=null;
+        delete characterData.weaknessRequest;delete characterData.weaknessReceipt;
+        setWeak([]);
         characterData.lastRoll = null;
         characterData.lastRollResult = null;
         characterData.downtimeUnlocked = false;
+        downtime.bind();
         document.getElementById('rollResult').textContent = '';
-        document.querySelectorAll('.move-modal, .juice-modal, .deepen-modal')
+        document.querySelectorAll('.move-modal, .juice-modal')
             .forEach(modal => modal.classList.add('hidden'));
         renderCues({});
         handleMCTagUpdate({ detail: { reset: true, statusTags: [], storyTags: [] } });
@@ -3733,3 +3836,78 @@ window.updateStoryTagsDisplay = updateStoryTagsDisplay;
 
 console.log('🎭 Modal functions exposed globally');
 console.log('📊 characterData accessible via window.characterData');
+
+function rememberActive(){
+    sessionStorage.setItem('q.open',characterData.characterId);
+}
+function restoreFromCreator(){
+    try {
+        const fresh = sessionStorage.getItem('q.openNext');
+        if(fresh) {
+            sessionStorage.removeItem('q.openNext');
+            for (const k of Object.keys(sessionStorage)) if (k.startsWith('queerz.table.player.')) sessionStorage.removeItem(k);
+        }
+        const id = fresh || sessionStorage.getItem('q.open');
+        const raw = sessionStorage.getItem('q.import');
+        if(raw) {
+            sessionStorage.removeItem('q.import');
+            openSheet(raw);
+            document.getElementById('saveDevice').click();
+        } else if(id) {
+            const list = JSON.parse(localStorage.getItem('queerz-player-sheets-v1')||'[]');
+            const row=list.find(s=>s.characterId===id);
+            if(row) openSheet(JSON.stringify(row));
+        }
+    } catch(e){alert('Could not load that character. '+e.message);}
+    document.getElementById('fastSave').onclick=()=>document.getElementById('saveDevice').click();
+    document.getElementById('returnToCreator').onclick=()=>{
+        if (!confirm('Return to the creator? Save or export any changes first.'))return;
+        if(activeTable)document.getElementById('leaveTable').click();
+        setTimeout(()=>location.assign('./creator.html'),350);
+    };
+    const code = sessionStorage.getItem('q.nextCode');
+    sessionStorage.removeItem('q.nextCode');
+    if(code) {
+        document.getElementById('tableInput').value=code;
+        document.getElementById('tableMessage').textContent='Check the code and press Join table to share your character summary and rolls.';
+    }
+}
+
+import {navigatorFor} from './shared/jump.js';
+navigatorFor(false);
+
+import {setupCentre} from './action-centre.js';
+import {choiceFor,settleChoice} from './shared/actions.js';
+import {setReactionChoice} from './firebase-broadcast.js';
+let centreUpdate,centreRound,centreReaction,centreCues={};
+
+function bindActionCentre(){
+    centreUpdate=setupCentre({
+        state(){
+            const weak=cue('weakStatus'),reflex=cue('reflexResult');
+            return {
+                sheet:characterData,active:activeTable,moveName:getMoveDisplayName,
+                spotlight:centreCues.spotlight,self:centreCues.self,
+                request:requestedAction,scene:centreCues.sceneOutcome?.scene,
+                weakness:weak&&!weak.hidden&&(characterData.weaknessRequest||ruling)?
+                    {waiting:!!characterData.weaknessRequest&&!ruling,detail:weak.querySelector('p')?.textContent}:null,
+                round:centreRound&&{...centreRound,summary:cue('restStatus').textContent},
+                reaction:reflex&&!reflex.hidden?{
+                    roll:centreReaction,confirmed:!cue('closeReflex').hidden,retry:!cue('retryReflex').hidden,
+                    dice:cue('reflexDice').textContent,status:cue('reflexState').textContent
+                }:null
+            };
+        },
+        resume(key){
+            const roll=characterData.lastRoll;
+            if(!characterData.lastRollResult||choiceFor(roll)!==key)return;
+            const partial=roll.total<10;
+            if(key==='pose')openJuiceSpendingModal(roll.overdrive?'Strike a Pose · Overdrive':'Strike a Pose',
+                Math.min(characterData.juice,roll.juiceGained),roll);
+            if(key==='slay')openSlay(roll,text=>finishReward(roll,text));
+            if(key==='clue'||key==='question')openGetAClueModal(Math.max(1,roll.power),partial);
+            if(key==='talk')openTalkItOutModal(roll.power,partial);
+            if(key==='care')openCareModal(roll.power,partial);
+        }
+    });
+}
