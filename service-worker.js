@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'queerz-player-v';
-const CACHE_NAME = CACHE_PREFIX + '2.2.0-r16.2';
+const CACHE_NAME = CACHE_PREFIX + '2.2.0-r17';
 const urlsToCache = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const urlsToCache = [
   './creator.html',
   './creator.css',
   './creator-licenses.txt',
+  './shared/notebook.js',
   './shared/actions.js',
   './shared/burnout.js',
   './shared/downtime.js',

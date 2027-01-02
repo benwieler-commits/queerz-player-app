@@ -39,7 +39,7 @@
             <button id="exportBtn" class="btn-save">💾 Export JSON</button>
             <button id="sendToMcBtn" class="btn-send-mc">📤 Send to MC</button>
             <button id="lockCharacterBtn" class="btn-lock">🔒 Lock Character</button>
-            <button id="portraitToggle" class="btn-toggle">📸 Toggle Portrait</button>
+            <button type="button" id="portraitToggle" class="btn-toggle">✦ Q-Factor, Activate!</button>
             <button id="cloudSyncToggle" class="btn-cloud cloud-disabled">☁️ Cloud: OFF</button>
         </div>
         <p id="importStatus" role="status">Preparing character import… If this message stays here, check your connection and reload the sheet.</p>
@@ -85,6 +85,7 @@
         </form>
     </dialog>
 
+    <details hidden id="tableNews"><summary>Table announcements</summary><div id="newsList"></div></details>
     <section id="restBar" class="rest-bar" aria-label="Downtime">
         <button class="grow-button" id="restOpen" type="button" aria-haspopup="dialog">Downtime</button>
         <span id="restStatus" role="status"></span>
@@ -279,8 +280,12 @@
                         <span class="house-label">House:</span>
                         <span class="house-name" id="houseNameDisplay">Unaffiliated</span>
                     </div>
+                    <p id="formStatus" role="status">Civilian form</p>
                     <details class="character-details">
-                        <summary>Character details &amp; portraits</summary>
+                        <summary>Q-Factor, character details &amp; portraits</summary>
+                        <label>Q-Factor item or style<input id="qItem" type="text" maxlength="80" placeholder="Prism gloves"></label>
+                        <label>Transformation phrase<input id="qPhrase" type="text" maxlength="140" placeholder="Q-Factor, activate!"></label>
+                        <p>Activation shares your phrase and item at this table and selects Strike a Pose. To use the item for Power, give it a Signature tag and select it when relevant.</p>
                         <label>House<input id="houseName" type="text" placeholder="Optional"></label>
                         <label>House basic attack<input id="houseAttack" type="text"></label>
                         <label>Signature theme<select id="signatureChoice"></select></label>
@@ -730,16 +735,18 @@
             </div>
 
             <div class="clue-questions-section">
-                <h3>Ask at the table</h3>
-                <p class="notebook-help">Ask aloud or in chat for an honest answer. Your notes stay with your sheet and its exports.</p>
+                <h3>Ask a question</h3>
+                <p class="notebook-help">Ask MC sends only this question. Record only keeps it on your sheet for voice or chat. Each option spends one Clue unless your move grants a free question.</p>
                 <div class="question-input-group">
                     <input type="text" id="clueQuestionInput" class="clue-question-field" maxlength="400" aria-label="Question" placeholder="What did the guard hide?">
-                    <button onclick="askClueQuestion()" class="btn-ask-question">Record for 1 Clue</button>
+                    <button id="askMC" type="button" class="btn-ask-question">Ask MC · 1 Clue</button>
+                    <button onclick="askClueQuestion()" id="recordOnly" class="btn-ask-question">Record only · 1 Clue</button>
                 </div>
 
+                <p id="questionStatus" role="status" class="notebook-help"></p>
                 <div class="questions-asked">
                     <h4>What you learned</h4>
-                    <p class="notebook-help">Learned something you can use? The MC can grant a story tag when it fits.</p>
+                    <p class="notebook-help">Your notes are private. Awards are recorded here even after the live story tag expires.</p>
                     <div id="clueQuestionsList">
                         <p class="empty-message">No questions asked yet</p>
                     </div>

@@ -4,7 +4,7 @@ import {Sparkles, Heart, Flame, Zap, Orbit, Crown, Sun, Star, FolderOpen, Upload
 
 type Theme={type:string;name:string;themeCategory:string;quote:string;powerTags:string[];weaknessTag:string};
 const theme=(type:string,themeCategory=""):Theme=>({type,name:"",themeCategory,quote:"",powerTags:["","",""],weaknessTag:""});
-const newHero=()=>({characterId:"",name:"",pronouns:"",houseAffiliation:"",houseBasicAttack:"",themeColor:"#6644D9",emblem:0,signatureThemeIndex:0,notes:"",
+const newHero=()=>({characterId:"",qItem:"",qPhrase:"",civilianPortrait:"",qfactorPortrait:"",name:"",pronouns:"",houseAffiliation:"",houseBasicAttack:"",themeColor:"#6644D9",emblem:0,signatureThemeIndex:0,notes:"",
  themes:[theme("rainbow","Signature"),theme("rainbow"),theme("anchor"),theme("anchor")]});
 type Hero=ReturnType<typeof newHero>;
 const colors=[["Violet","#6644D9"],["Pink","#D9387A"],["Ocean","#2061C4"],["Teal","#007E78"],["Amber","#CC5809"],["Ruby","#B32C45"]];
@@ -40,7 +40,7 @@ export default function Home(){
  const validName=()=>{if(h.name.trim())return true; setStep(0);setMsg("Give your hero a name to start.");setTimeout(()=>document.getElementById('hero-name')?.focus(),0);return false};
  const go=(s:number)=>{if(!s||validName()){setStep(s);setMsg("");window.scrollTo(0,0)}};
  const make=()=>{
-  const sheet={...h,name:h.name.trim(),civilianPortrait:emblemUri(h),qfactorPortrait:"",themes:h.themes.map((th,i)=>{
+  const sheet={...h,name:h.name.trim(),civilianPortrait:h.civilianPortrait?.trim()||emblemUri(h),qfactorPortrait:h.qfactorPortrait?.trim()||"",themes:h.themes.map((th,i)=>{
     const tags=th.powerTags.map(a=>a.trim());
     if(i===h.signatureThemeIndex&&h.houseBasicAttack.trim())tags.push(h.houseBasicAttack.trim());
     return {...th,powerTags:tags,unlockedTags:tags.length};
@@ -116,6 +116,13 @@ export default function Home(){
      <div className="group"><div className="label">Hero color <small>{swatch}</small></div><div className="colors">{colors.map(([name,color])=><button className="color" key={color} style={{backgroundColor:color}} aria-label={name+" "+color} aria-pressed={color===h.themeColor} title={name+" "+color} onClick={()=>pickColor(color)}>{color===h.themeColor&&<Check size={19} color="white" strokeWidth={3}/>}</button>)}<input className="hex" aria-label="Custom hex color" maxLength={7} value={hex} placeholder="#6644D9" onChange={e=>pickColor(e.target.value)} onBlur={()=>setHex(h.themeColor)}/></div></div>
      <div className="group"><div className="label">Emblem <small>{markNames[symbol]}</small></div>
      <div className="marks">{marks.map((Mark,i)=><button key={i} aria-label={markNames[i]} title={markNames[i]} aria-pressed={symbol===i} onClick={()=>patch({emblem:i})}><Mark size={23} strokeWidth={2.25}/></button>)}</div></div>
+     <details><summary>Q-Factor &amp; portraits <small>optional</small></summary>
+      <p>Share your entrance when you activate. If the item helps you roll, choose it as one of your Signature power tags in the next step.</p>
+      <div className="pair"><label>Item or style<input value={h.qItem||""} maxLength={80} placeholder="Prism gloves" onChange={e=>patch({qItem:e.target.value})}/></label>
+      <label>Transformation phrase<input value={h.qPhrase||""} maxLength={140} placeholder="Q-Factor, activate!" onChange={e=>patch({qPhrase:e.target.value})}/></label></div>
+      <div className="pair"><label>Civilian portrait URL<input type="url" value={h.civilianPortrait||""} placeholder="Use my emblem" onChange={e=>patch({civilianPortrait:e.target.value})}/></label>
+      <label>Q-Factor portrait URL<input type="url" value={h.qfactorPortrait||""} placeholder="https://…" onChange={e=>patch({qfactorPortrait:e.target.value})}/></label></div>
+     </details>
      <details><summary>House &amp; basic attack <small>optional</small></summary>
       <div className="pair"><label>House<input value={h.houseAffiliation} maxLength={90} placeholder="Your team’s name" onChange={e=>patch({houseAffiliation:e.target.value})}/></label><label>Basic attack<input value={h.houseBasicAttack} maxLength={90} placeholder="A move your House shares" onChange={e=>patch({houseBasicAttack:e.target.value})}/></label></div>
       <p>We’ll put your House attack in the fourth power slot of your Signature theme.</p>

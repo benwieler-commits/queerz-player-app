@@ -1,5 +1,21 @@
 # QUEERZ! Player Companion App v2
 
+## V17 · Q-Factor and investigations
+
+### Make an entrance
+
+In **Q-Factor & portraits** in the Creator or **Q-Factor, character details & portraits** on your sheet, enter an optional item or style, phrase and portrait URLs. If your item is a power, include it as a Signature power tag. Describing it alone gives no modifier.
+
+Press **Q-Factor, Activate!** to switch portraits and select **Strike a Pose**. Your civilian portrait or emblem stays visible if you skip the second image. With the V17 MC connected, the table sees your entrance, including the item and phrase. Select relevant tags and roll to earn Juice as usual. **Return to civilian form** changes your appearance and announces your return. Existing effects keep their normal duration.
+
+### Use a Clue
+
+1. Under **Clues**, open **Open question notebook**. Write a question about the investigation.
+2. **Ask MC** sends that question to your connected MC. **Record only** keeps it on your sheet so you can ask aloud. Either choice costs one Clue unless the button says **Free** for an Overdrive question. **Retry delivery** resends the same entry for free while it is pending.
+3. Stay at the table until you get an answer. The MC can reply privately or share the answer in **Table announcements**. Personal notes stay on your sheet. An answer gives information. If it also gives you a useful advantage, the MC can award a story tag to select on a relevant roll.
+
+Save or export your sheet before leaving. The notebook preserves replies, notes and past awards even after a tag expires. Anyone you give the JSON to can read them. Pending questions do not automatically follow you to a new table.
+
 ## V16.2 · Moving between browsers
 
 Use **Export JSON** and **Save & leave** before moving to a new browser. The Creator now keeps the character ID from the export. If this browser already has a save with that ID, the imported file opens for review. Choose **Save character** to replace the local copy. Older files without IDs receive one on import. Export again and use that copy or **My heroes** next time.
