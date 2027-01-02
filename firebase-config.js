@@ -113,7 +113,7 @@ export function startPlayerTables(resetSheet) {
     let personal = {}, shared = {};
     function combine() {
       const players = [...(shared.players || []), personal.player].filter(Boolean);
-      liveSnapshot = {...shared, players, prompts:personal.prompts || {}};
+      liveSnapshot = {...shared, players, prompts:personal.prompts || {}, investigations:{inquiries:personal.inquiries, news:personal.news}};
       applyMcState();
     }
     const failed = error => {
@@ -156,7 +156,7 @@ export function applyMcState() {
     roster.find(p => !p.sessionId && name && p.name === name) ||
     roster.find(p => p.name === 'ALL_PLAYERS');
   document.dispatchEvent(new CustomEvent('mc-cues', { detail: {
-    prompts: data.prompts, sceneOutcome: data.sceneOutcome, spotlight, self:!!spotlight&&self
+    investigations:data.investigations, prompts: data.prompts, sceneOutcome: data.sceneOutcome, spotlight, self:!!spotlight&&self
   } }));
   if (!target && !data.tags) return;
   document.dispatchEvent(new CustomEvent('mc-tag-update', { detail: {

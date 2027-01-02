@@ -1,3 +1,4 @@
+import {outbound} from './shared/notebook.js';
 import {choiceList} from './shared/actions.js';
 let reactionChoice;
 export function setReactionChoice(roll){reactionChoice=roll;}
@@ -28,6 +29,7 @@ export async function broadcastPlayerToMc(characterData, burnoutReceipt) {
 
     const broadcastData = {
       ...historyForSeat.status(table,characterData),
+      ...outbound(table,characterData),
       pendingChoices:choiceList(characterData,reactionChoice),
       burnoutReceipt,
       weaknessRequest:characterData.weaknessRequest||null,
@@ -42,7 +44,7 @@ export async function broadcastPlayerToMc(characterData, burnoutReceipt) {
 
       portraitUrl: characterData.currentPortraitMode === 'civilian'
         ? (characterData.civilianPortrait || '')
-        : (characterData.qfactorPortrait || ''),
+        : (characterData.qfactorPortrait || characterData.civilianPortrait || ''),
       currentPortraitMode: characterData.currentPortraitMode || 'civilian',
 
       themeColor: characterData.themeColor || '#4A7C7E',

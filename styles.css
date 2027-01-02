@@ -4740,3 +4740,27 @@ button.tag-pill { cursor: pointer; font: inherit; font-weight: bold; }
     border: 1px solid #968bca;
     border-radius: 7px;
 }
+
+#portraitToggle { background:#ffdb4c; color:#221736; font-weight:bold; min-height:40px }
+#portraitToggle[aria-pressed=true] { background:#c1f6f2 }
+#formStatus { color:#ffe385; font-weight:bold; margin:.65rem 0; overflow-wrap:anywhere }
+#characterPortrait.transformed { border-color:#ffdb4c; box-shadow:0 0 0 3px #572f90,0 0 22px #ffc64962 }
+#tableNews { background:#261e49; color:#fff; padding:.7rem 1rem; overflow-wrap:anywhere; line-height:1.5 }
+#tableNews summary { cursor:pointer; color:#ffdf69; font-weight:bold }
+#newsList { max-height:13rem;overflow:auto }
+#newsList p { padding:.45rem 0;border-top:1px solid #60517d }
+.clue-note small,.clue-note strong,.clue-note .mc-answer {display:block;overflow-wrap:anywhere}
+.clue-note small {color:#a6eee6}
+.clue-note .mc-answer {font-weight:normal;white-space:pre-wrap; margin:.45rem 0}
+.clue-note .discovery {color:#ffdf7b;margin-bottom:.35rem}
+#getAClueModal #recordOnly {background:#443570;color:white}
+#questionStatus:empty {display:none}
+#sheetNotices {
+    position:fixed;
+    top:20px;
+    right:20px;
+    display:grid;
+    gap:8px;
+    pointer-events:none;
+    z-index:10000;
+}

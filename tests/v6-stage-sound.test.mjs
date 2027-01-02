@@ -128,7 +128,7 @@ test('Player service worker refreshes cache and precaches all static modules for
         await wait;
     }
     assert.ok(claimed);
-    assert.deepEqual(current, new Set(['queerz-mc-v2.2.0-r5', 'queerz-player-v2.2.0-r16.2']));
+    assert.deepEqual(current, new Set(['queerz-mc-v2.2.0-r5', 'queerz-player-v2.2.0-r17']));
 
     const html = readFileSync(resolve(root, 'index.html'), 'utf8');
     const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"/g)].map(m => m[1]);

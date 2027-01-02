@@ -1,3 +1,4 @@
+import {queueQuestion, deliveryState, receiveNotebook, changeForm} from './shared/notebook.js';
 import {historyForSeat} from './corrections.js';
 import {persistPurchases} from './shared/downtime.js';
 import {playerDowntime} from './downtime.js';
@@ -39,6 +40,7 @@ let characterData = {
     signatureThemeIndex: 0,
     civilianPortrait: '',
     qfactorPortrait: '',
+    qItem: '', qPhrase: '',
     currentPortraitMode: 'civilian', // 'civilian' or 'qfactor'
     themeColor: '#4A7C7E',
     juice: 0,
@@ -763,6 +765,11 @@ function renderCues({ detail = {} }) {
     centreUpdate?.();
     const { prompts, sceneOutcome } = detail;
     const table = activeTable;
+    if (receiveNotebook(table,characterData,detail.investigations,showNotification)) {
+        updateCluesDisplay();
+        updateClueQuestionsList();
+        saveToCloud();
+    }
     const newScene = sceneOutcome?.scene && (cue('sceneResult').textContent !== sceneOutcome.scene ||
         cue('shiftResult').textContent !== (sceneOutcome.shift || ''));
     if (newScene) showNotification('MC · ' + sceneOutcome.scene);
@@ -866,6 +873,7 @@ function setupCues() {
         icon?.click();
         icon?.scrollIntoView({ block: 'center' });
     };
+    cue('askMC').onclick = () => askClueQuestion(true);
     cue('openNotebook').onclick = () => openGetAClueModal(null, false);
 }
 
@@ -1321,6 +1329,8 @@ function openGetAClueModal(cluesGained, hasComplications) {
     cue('getAClueModal').querySelector('.drive-preview')?.remove();
     if(free)earned.parentElement.after(element('p',rewards['get-a-clue'],'drive-preview'));
     cue('clueQuestionInput').dataset.free=free?'yes':'no';
+    cue('questionStatus').textContent = activeTable ? '' : 'Join a table to send a question to the MC.';
+    updateCluesDisplay();
     cue('getAClueComplications').style.display = hasComplications ? 'block' : 'none';
     cue('clueQuestionInput').value = '';
     updateClueQuestionsList();
@@ -1331,38 +1341,59 @@ function closeGetAClueModal() {
     cue('getAClueModal').classList.add('hidden');
 }
 
-function askClueQuestion() {
+function askClueQuestion(send = false) {
     const input = cue('clueQuestionInput');
     const question = input.value.trim();
     if (!question) return alert('Enter a question first.');
     const free=input.dataset.free==='yes';
     if (!free && characterData.clues < 1) return alert('Each question costs one Clue.');
+    const entry = {question, answer:''};
+    if (send) {
+        if (!activeTable || !characterData.name.trim()) return alert('Join a table with a named character first.');
+        if (!queueQuestion(activeTable,characterData,entry)) return alert('Wait for the MC to receive your earlier questions.');
+    }
     if(free){
         input.dataset.free='no';
         const hint=cue('getAClueModal').querySelector('.drive-preview');
         if(hint)hint.textContent='Direct question recorded. Each follow-up costs one Clue.';
         finishReward(characterData.lastRoll,'Direct answer earned · All Clues available for follow-ups.');
     }else characterData.clues--;
-    characterData.clueJournal.unshift({ question, answer: '' });
+    characterData.clueJournal.unshift(entry);
     input.value = '';
     updateCluesDisplay();
     updateClueQuestionsList();
-    showNotification(free?'Overdrive · No Clue spent.':'1 Clue spent. Ask the table and jot down the answer.');
+    cue('questionStatus').textContent = send ? 'See delivery status below. Retries cost no Clues.' : 'Recorded privately. Ask aloud or in chat.';
+    if (send) broadcastToMc();
+    showNotification(free?'Overdrive · No Clue spent.':'1 Clue spent.');
     saveToCloud();
 }
 
 function updateClueQuestionsList() {
     const list = cue('clueQuestionsList');
+    const editing = document.activeElement;
+    const position = list.contains(editing) ? [editing.dataset.note,editing.selectionStart,editing.selectionEnd] : null;
     list.replaceChildren();
     if (!characterData.clueJournal.length) list.textContent = 'No questions recorded yet.';
     for (const entry of characterData.clueJournal) {
-        const row = document.createElement('label');
+        const row = document.createElement('article');
         row.className = 'clue-note';
         row.textContent = entry.question;
+        const state = deliveryState(activeTable,entry);
+        if (state) row.append(element('small',state));
+        if (state === 'Awaiting delivery') {
+            const retry = element('button','Retry delivery','grow-button');
+            retry.type='button';
+            retry.onclick = () => broadcastToMc();
+            row.append(retry);
+        }
+        if (entry.mcAnswer) row.append(element('p',entry.mcAnswer,'mc-answer'));
+        if (entry.discovery) row.append(element('strong','Story tag · '+entry.discovery,'discovery'));
         const answer = document.createElement('textarea');
         answer.rows = 2;
         answer.maxLength = 1200;
-        answer.placeholder = 'What did you learn?';
+        answer.placeholder = 'Your private notes';
+        answer.dataset.note = entry.id || 'local-'+characterData.clueJournal.indexOf(entry);
+        answer.setAttribute('aria-label','Your notes for '+entry.question);
         answer.value = entry.answer;
         answer.oninput = () => {
             entry.answer = answer.value;
@@ -1370,6 +1401,10 @@ function updateClueQuestionsList() {
         };
         row.append(answer);
         list.append(row);
+        if (position && answer.dataset.note === position[0]) {
+            answer.focus({preventScroll:true});
+            answer.setSelectionRange(position[1],position[2]);
+        }
     }
 }
 
@@ -2735,22 +2770,33 @@ function updateStoryTagsDisplay() {
 
 const placeholderPortrait = document.getElementById('characterPortrait').src;
 
+function renderForm() {
+    const active = characterData.currentPortraitMode === 'qfactor';
+    const toggle = cue('portraitToggle');
+    toggle.textContent = active ? 'Return to civilian form' : '✦ Q-Factor, Activate!';
+    toggle.setAttribute('aria-pressed',String(active));
+    cue('characterPortrait').src = (active && characterData.qfactorPortrait) || characterData.civilianPortrait || placeholderPortrait;
+    cue('characterPortrait').classList.toggle('transformed',active);
+    cue('formStatus').textContent = active ? 'Q-Factor active · '+(characterData.qItem || 'Hero form') : 'Civilian form';
+}
 function setupPortraitToggle() {
-    const toggleBtn = document.getElementById('portraitToggle');
-    const portrait = document.getElementById('characterPortrait');
-
-    toggleBtn.addEventListener('click', () => {
-        if (characterData.currentPortraitMode === 'civilian') {
-            characterData.currentPortraitMode = 'qfactor';
-            portrait.src = characterData.qfactorPortrait || placeholderPortrait;
-            toggleBtn.textContent = '📸 Show Civilian';
-        } else {
-            characterData.currentPortraitMode = 'civilian';
-            portrait.src = characterData.civilianPortrait || placeholderPortrait;
-            toggleBtn.textContent = '📸 Show Q-Factor';
-        }
+    renderForm();
+    cue('portraitToggle').onclick = () => {
+        const activate = characterData.currentPortraitMode !== 'qfactor';
+        if (activate && !characterData.name.trim()) return showNotification('Give your hero a name first.');
+        if (activate && (ruling || characterData.weaknessRequest) && characterData.selectedMove !== 'strike-a-pose')
+            return showNotification('Finish the current weakness ruling before activating.');
+        characterData.currentPortraitMode = activate ? 'qfactor' : 'civilian';
+        renderForm();
+        if (activate) {
+            document.querySelector('[data-move="strike-a-pose"].move-icon').click();
+            cue('formStatus').textContent += ' · Select relevant tags and roll Strike a Pose for Juice.';
+            showNotification((characterData.qPhrase || 'Q-Factor, activate!')+' · Strike a Pose selected. Choose your tags and roll.');
+        } else showNotification('Civilian form restored. Your effects keep their normal duration.');
+        changeForm(activeTable,characterData,activate);
+        if (activeTable) broadcastToMc();
         saveToCloud();
-    });
+    };
 }
 
 // ================================
@@ -2801,7 +2847,7 @@ function hexToRgb(hex) {
 
 const detailFields = {
     houseName: 'houseAffiliation', houseAttack: 'houseBasicAttack', sheetNotes: 'notes',
-    civilianUrl: 'civilianPortrait', qfactorUrl: 'qfactorPortrait'
+    civilianUrl: 'civilianPortrait', qfactorUrl: 'qfactorPortrait', qItem:'qItem', qPhrase:'qPhrase'
 };
 
 function renderSignature() {
@@ -2847,6 +2893,7 @@ function setupCharacterInfo() {
         const input = document.getElementById(id);
         input.addEventListener('input', () => {
             characterData[key] = input.value;
+            if (key==='qItem') renderForm();
             if (key === 'houseAffiliation') {
                 document.getElementById('houseNameDisplay').textContent = input.value || 'Unaffiliated';
             }
@@ -2941,6 +2988,9 @@ function readCharacter(source) {
     if (typeof raw.characterId !== 'string' || !raw.characterId.trim()) sheet.characterId = newCharacterId();
     delete sheet.rainbowThemes;
     delete sheet.realnessThemes;
+    sheet.qItem = typeof raw.qItem === 'string' ? raw.qItem.slice(0,80) : '';
+    sheet.qPhrase = typeof raw.qPhrase === 'string' ? raw.qPhrase.slice(0,140) : '';
+    sheet.currentPortraitMode = raw.currentPortraitMode === 'qfactor' ? 'qfactor' : 'civilian';
     sheet.civilianPortrait = raw.civilianPortrait || raw.streetwearPortrait || '';
     if (!/^#[0-9a-f]{6}$/i.test(sheet.themeColor)) sheet.themeColor = defaults.themeColor;
     for (const field of ['juice', 'clues', 'pendingJuice']) {
@@ -2949,7 +2999,12 @@ function readCharacter(source) {
     sheet.clues = Math.floor(sheet.clues);
     if (!Array.isArray(sheet.clueJournal)) sheet.clueJournal = [];
     sheet.clueJournal = sheet.clueJournal.filter(q => typeof q?.question === 'string')
-        .map(q => ({ question: q.question, answer: typeof q.answer === 'string' ? q.answer : '' }));
+        .map(q => ({
+            question:q.question, answer:typeof q.answer === 'string' ? q.answer : '',
+            ...(typeof q.id==='string' && /^[a-f0-9-]{36}$/i.test(q.id) ? {id:q.id} : {}),
+            ...(typeof q.mcAnswer==='string' ? {mcAnswer:q.mcAnswer,shared:!!q.shared} : {}),
+            ...(typeof q.discovery==='string' ? {discovery:q.discovery} : {})
+        }));
     if (Array.isArray(raw.currentClueQuestions)) {
         for (const question of raw.currentClueQuestions) {
             if (typeof question === 'string') sheet.clueJournal.push({ question, answer: '' });
@@ -3228,13 +3283,7 @@ function loadCharacterToUI() {
         localStorage.setItem('currentCharacterName', characterData.name);
     }
 
-    // Portrait
-    const portrait = document.getElementById('characterPortrait');
-    if (characterData.currentPortraitMode === 'civilian') {
-        portrait.src = characterData.civilianPortrait || placeholderPortrait;
-    } else {
-        portrait.src = characterData.qfactorPortrait || placeholderPortrait;
-    }
+    renderForm();
 
     // Juice
     updatePoseOptions();
@@ -3324,11 +3373,16 @@ function broadcastToMc() {
 
 // Local notifications
 function showNotification(message) {
+    let notices = cue('sheetNotices');
+    if (!notices) {
+        notices = document.createElement('div');
+        notices.id = 'sheetNotices';
+        notices.setAttribute('role','status');
+        document.body.appendChild(notices);
+    }
+    if (notices.childElementCount >= 2) notices.firstElementChild.remove();
     const notification = document.createElement('div');
     notification.style.cssText = `
-        position: fixed;
-        top: 20px;
-        right: 20px;
         background: #163247;
         color: #fff;
         border: 1px solid #9adfd9;
@@ -3342,7 +3396,7 @@ function showNotification(message) {
         animation: slideIn 0.3s ease-out;
     `;
     notification.textContent = message;
-    document.body.appendChild(notification);
+    notices.appendChild(notification);
 
     setTimeout(() => {
         notification.style.animation = 'slideOut 0.3s ease-in';
@@ -3564,7 +3618,12 @@ function setupDowntime() {
 function updateCluesDisplay() {
     document.getElementById('cluesCount').textContent = characterData.clues;
     cue('getAClueCluesRemaining').textContent = characterData.clues;
-    document.querySelector('#getAClueModal .btn-ask-question').disabled = !characterData.clues;
+    const free = cue('clueQuestionInput').dataset.free === 'yes';
+    const cost = free ? 'Free' : '1 Clue';
+    cue('askMC').textContent = 'Ask MC · '+cost;
+    cue('recordOnly').textContent = 'Record only · '+cost;
+    cue('recordOnly').disabled = !free && !characterData.clues;
+    cue('askMC').disabled = !activeTable || (!free && !characterData.clues);
     cue('cluesDown').disabled = !characterData.clues;
     const count = characterData.clueJournal.length;
     cue('openNotebook').textContent = 'Open question notebook' + (count ? ' (' + count + ')' : '');
