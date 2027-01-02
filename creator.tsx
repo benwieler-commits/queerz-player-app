@@ -82,7 +82,8 @@ export default function Home(){
    const text=await file.text().catch(()=>{throw Error('Could not read this file. Save a copy to your device or paste its contents on the Player sheet.')});
    const j=JSON.parse(text.trim());
    if(typeof j?.name!=='string'||!j.name.trim()|| (j.themes?.length!==4 && j.rainbowThemes?.length+j.realnessThemes?.length!==4))throw Error('Choose an exported QUEERZ! character with a name and four themes.');
-   j.characterId=id();
+   // Keep an exported identity across browsers. Older sheets may lack an ID.
+   if(typeof j.characterId!=='string'||!j.characterId.trim()||j.characterId.length>150)j.characterId=id();
    setFileMessage('Opening '+j.name+' on the Player sheet…');
    openSheet(j.characterId,JSON.stringify(j));
   }catch(e){

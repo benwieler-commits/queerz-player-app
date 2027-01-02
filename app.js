@@ -3920,9 +3920,13 @@ function restoreFromCreator(){
         if(raw) {
             sessionStorage.removeItem('q.import');
             openSheet(raw);
-            document.getElementById('saveDevice').click();
+            // Re-importing a backup must not silently overwrite a newer local save.
+            const exists = Array.from(document.getElementById('deviceSheets').options)
+                .some(option => option.value === characterData.characterId);
+            if (!exists) document.getElementById('saveDevice').click();
             const notice = document.getElementById('importStatus');
-            notice.textContent = 'Loaded ' + characterData.name + ' from the Creator.';
+            notice.textContent = 'Loaded ' + characterData.name + ' from the Creator.' +
+                (exists ? ' Your previous save is intact. Choose Save character to replace it.' : '');
             notice.hidden = false;
         } else if(id) {
             const list = JSON.parse(localStorage.getItem('queerz-player-sheets-v1')||'[]');

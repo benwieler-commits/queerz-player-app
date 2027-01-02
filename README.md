@@ -1,5 +1,11 @@
 # QUEERZ! Player Companion App v2
 
+## V16.2 · Moving between browsers
+
+Use **Export JSON** and **Save & leave** before moving to a new browser. The Creator now keeps the character ID from the export. If this browser already has a save with that ID, the imported file opens for review. Choose **Save character** to replace the local copy. Older files without IDs receive one on import. Export again and use that copy or **My heroes** next time.
+
+Changing logins can leave an Away seat on the MC desk. The MC can hide that seat and check which tags or requests you still need. Two people who are both online stay separate, even with identical names.
+
 ## V16.1 · Load a character
 
 1. Save or export your current hero before switching. On the [Player sheet](index.html), choose **Upload JSON**. From the [Creator](creator.html), choose **My heroes** and then **Import JSON**. A campaign save belongs in the MC app.
